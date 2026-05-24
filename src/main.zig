@@ -40,7 +40,7 @@ pub fn main(init: std.process.Init) !void {
 
             try out_writer.interface.print("Input:       {s}\n", .{msg});
 
-            if (lib.eval(&game)) {
+            if (game.eval()) {
                 for (0..81) |i| game.board[i] += '1';
                 try out_writer
                     .interface

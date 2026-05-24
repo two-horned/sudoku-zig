@@ -82,39 +82,6 @@ fn get_yar_r(mask: FastU9, i: usize) FastU9 {
 
 const EvalError = error{Unsolvable};
 
-pub fn eval(game: *Game) EvalError!void {
-    const showbestfree = game.showbestfree();
-    switch (showbestfree) {
-        .solved => return,
-        .failed => return error.Unsolvable,
-        .pickidx => |ok| {
-            const idx, var cands = ok;
-            while (cands != 0) : (cands &= cands - 1) {
-                const c = @ctz(cands);
-                game.choose(idx, c);
-                eval(game) catch {
-                    game.unchoose(idx);
-                    continue;
-                };
-                return;
-            }
-        },
-        .pickval => |ok| {
-            const vti, var cands = ok;
-            while (cands != 0) : (cands &= cands - 1) {
-                const c = @ctz(cands);
-                const idx = game.choose_alt(vti, c);
-                eval(game) catch {
-                    game.unchoose(idx);
-                    continue;
-                };
-                return;
-            }
-        },
-    }
-    return error.Unsolvable;
-}
-
 const ShowKinds = union(enum) {
     pickidx: struct { u8, FastU9 },
     pickval: struct { [2]u8, FastU9 },
@@ -124,7 +91,7 @@ const ShowKinds = union(enum) {
 
 pub const Game = struct {
     board: [81]u8 = undefined,
-    frees: [4]u128 = .{0x1FFFFFFFFFFFFFFFFFFFF} ** 4,
+    frees: [4]u81 = .{0x1FFFFFFFFFFFFFFFFFFFF} ** 4,
     occupied: [3][9]FastU9 = .{.{0x1FF} ** 9} ** 3,
     house_masks: [3][9]FastU9 = .{.{0x1FF} ** 9} ** 3,
     value_masks: [9][3]FastU9 = .{.{0x1FF} ** 3} ** 9,
@@ -149,12 +116,12 @@ pub const Game = struct {
     }
 
     fn update_masks(self: *Game, idx: usize, val: usize) void {
-        self.frees[3] ^= @as(u128, 1) << @intCast(idx);
+        self.frees[3] ^= @as(u81, 1) << @intCast(idx);
         const mask = @as(FastU9, 1) << @intCast(val);
         const houses = lookup[idx];
         inline for (0..3) |ht| {
             const hi = houses[ht];
-            self.frees[ht] ^= @as(u128, 1) << @intCast(hi * 9 + val);
+            self.frees[ht] ^= @as(u81, 1) << @intCast(hi * 9 + val);
             self.house_masks[ht][hi] ^= mask;
             self.occupied[ht][hi] ^= @as(FastU9, 1) << @intCast(houses[ht ^ 1]);
             self.value_masks[val][ht] ^= @as(FastU9, 1) << @intCast(hi);
@@ -219,5 +186,41 @@ pub const Game = struct {
                     get_yar_r(self.value_masks[val][1], clhi),
                 else => unreachable,
             };
+    }
+
+    pub fn eval(self: *Game) EvalError!void {
+        return go(self);
+    }
+    fn go(self: *Game) EvalError!void {
+        const sbf = self.showbestfree();
+        switch (sbf) {
+            .solved => return,
+            .failed => return error.Unsolvable,
+            .pickidx => |ok| {
+                const idx, var cands = ok;
+                while (cands != 0) : (cands &= cands - 1) {
+                    const c = @ctz(cands);
+                    self.choose(idx, c);
+                    go(self) catch {
+                        self.unchoose(idx);
+                        continue;
+                    };
+                    return;
+                }
+            },
+            .pickval => |ok| {
+                const vti, var cands = ok;
+                while (cands != 0) : (cands &= cands - 1) {
+                    const c = @ctz(cands);
+                    const idx = self.choose_alt(vti, c);
+                    go(self) catch {
+                        self.unchoose(idx);
+                        continue;
+                    };
+                    return;
+                }
+            },
+        }
+        return error.Unsolvable;
     }
 };
