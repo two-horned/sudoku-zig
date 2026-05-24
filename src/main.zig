@@ -65,9 +65,9 @@ pub fn main(init: std.process.Init) !void {
         }
     }
 
-    const now = timer.read() / std.time.ns_per_ms;
+    const elapsed = start.untilNow(io, .awake);
     try out_writer
         .interface
-        .print("Total time needed: {}ms.\nBye\n", .{now});
+        .print("Total time needed: {}ms.\nBye\n", .{elapsed.toMilliseconds()});
     try out_writer.interface.flush();
 }
