@@ -110,22 +110,17 @@ pub const Game = struct {
         return true_idx;
     }
 
-    fn unchoose(self: *Game, idx: usize) void {
-        const val = self.board[idx];
-        self.board[idx] = 0;
-        self.update_masks(idx, val);
-    }
-
     fn update_masks(self: *Game, idx: usize, val: usize) void {
         self.frees[3] ^= @as(FastU81, 1) << @intCast(idx);
-        const mask = @as(FastU9, 1) << @intCast(val);
+        const one = @as(FastU9, 1);
+        const mask = one << @intCast(val);
         const houses = lookup[idx];
         inline for (0..3) |ht| {
             const hi = houses[ht];
             self.frees[ht] ^= @as(FastU81, 1) << @intCast(hi * 9 + val);
             self.house_masks[ht][hi] ^= mask;
-            self.occupied[ht][hi] ^= @as(FastU9, 1) << @intCast(houses[ht ^ 1]);
-            self.value_masks[val][ht] ^= @as(FastU9, 1) << @intCast(hi);
+            self.value_masks[val][ht] ^= one << @intCast(hi);
+            self.occupied[ht][hi] ^= one << @intCast(houses[ht ^ 1]);
         }
     }
 
@@ -202,8 +197,8 @@ pub const Game = struct {
                 while (cands != 0) : (cands &= cands - 1) {
                     const c = @ctz(cands);
                     self.choose(idx, c);
-                    go(self) catch {
-                        self.unchoose(idx);
+                    self.go() catch {
+                        self.choose(idx, c);
                         continue;
                     };
                     return;
@@ -214,8 +209,9 @@ pub const Game = struct {
                 while (cands != 0) : (cands &= cands - 1) {
                     const c = @ctz(cands);
                     const idx = self.choose_alt(vti, c);
-                    go(self) catch {
-                        self.unchoose(idx);
+                    self.go() catch {
+                        const val = self.board[idx];
+                        self.choose(idx, val);
                         continue;
                     };
                     return;
