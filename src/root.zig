@@ -98,16 +98,16 @@ pub const Game = struct {
     value_masks: [9][3]FastU9 = .{.{0x1FF} ** 3} ** 9,
 
     pub fn choose(self: *Game, idx: usize, val: usize) void {
-        self.board[idx] = @intCast(val);
+        self.board[idx] = @as(u8, @intCast(val));
         self.update_masks(idx, val);
     }
 
-    fn choose_alt(self: *Game, vht: [2]u8, idx: usize) usize {
+    fn choose_alt(self: *Game, vht: [2]u8, idx: usize) [2]usize {
         const ht, const id = vht;
         const hi, const val, _, _ = lookup[id];
         const true_idx = rev_lookup[ht][hi][idx];
         self.choose(true_idx, val);
-        return true_idx;
+        return .{ true_idx, val };
     }
 
     fn update_masks(self: *Game, idx: usize, val: usize) void {
@@ -208,9 +208,8 @@ pub const Game = struct {
                 const vti, var cands = ok;
                 while (cands != 0) : (cands &= cands - 1) {
                     const c = @ctz(cands);
-                    const idx = self.choose_alt(vti, c);
+                    const idx, const val = self.choose_alt(vti, c);
                     self.go() catch {
-                        const val = self.board[idx];
                         self.choose(idx, val);
                         continue;
                     };
