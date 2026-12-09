@@ -42,7 +42,7 @@ const rev_lookup = b: {
 };
 
 const ray_maker = b: {
-    var tmp: [8]FastU9 = .{0x1FF} ** 8;
+    var tmp: [8]FastU9 = @splat(0x1FF);
     for (0..8) |i| {
         var f = i;
         while (f != 0) {
@@ -55,7 +55,7 @@ const ray_maker = b: {
 };
 
 const yar_maker = b: {
-    var tmp: [8]FastU9 = .{0x1FF} ** 8;
+    var tmp: [8]FastU9 = @splat(0x1FF);
     for (0..8) |i| tmp[7 - i] ^= i ^ (i << 3) ^ (i << 6);
     break :b tmp;
 };
@@ -92,10 +92,10 @@ const ShowKinds = union(enum) {
 
 pub const Game = struct {
     board: [81]u8 = undefined,
-    frees: [4]FastU81 = .{0x1FFFFFFFFFFFFFFFFFFFF} ** 4,
-    occupied: [3][9]FastU9 = .{.{0x1FF} ** 9} ** 3,
-    house_masks: [3][9]FastU9 = .{.{0x1FF} ** 9} ** 3,
-    value_masks: [9][3]FastU9 = .{.{0x1FF} ** 3} ** 9,
+    frees: [4]FastU81 = @splat(0x1FFFFFFFFFFFFFFFFFFFF),
+    occupied: [3][9]FastU9 = @splat(@splat(0x1FF)),
+    house_masks: [3][9]FastU9 = @splat(@splat(0x1FF)),
+    value_masks: [9][3]FastU9 = @splat(@splat(0x1FF)),
 
     pub fn choose(self: *Game, idx: usize, val: usize) void {
         self.board[idx] = @as(u8, @intCast(val));
