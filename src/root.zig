@@ -127,39 +127,38 @@ pub const Game = struct {
     fn showbestfree(self: *const Game) ShowKinds {
         var best_value: ShowKinds = .solved;
         var best_weight: usize = 10;
-
         {
             var f = self.frees[3];
             while (f != 0) : (f &= f - 1) {
                 const i = @ctz(f);
                 const c = self.candidates(i);
                 if (c == 0) return .failed;
-                switch (@popCount(c)) {
-                    1 => return ShowKinds{ .pickidx = .{ i, c } },
-                    else => |w| if (w < best_weight) {
+                if (c & (c - 1) == 0) return ShowKinds{ .pickidx = .{ i, c } };
+                if (best_weight > 2) {
+                    const w = @popCount(c);
+                    if (w < best_weight) {
                         best_weight = w;
                         best_value = ShowKinds{ .pickidx = .{ i, c } };
-                    },
+                    }
                 }
             }
         }
-
         inline for (0..3) |t| {
             var f = self.frees[t];
             while (f != 0) : (f &= f - 1) {
                 const i = @ctz(f);
                 const c = self.pos_indices(t, i);
                 if (c == 0) return .failed;
-                switch (@popCount(c)) {
-                    1 => return ShowKinds{ .pickval = .{ .{ t, i }, c } },
-                    else => |w| if (w < best_weight) {
+                if (c & (c - 1) == 0) return ShowKinds{ .pickval = .{ .{ t, i }, c } };
+                if (best_weight > 2) {
+                    const w = @popCount(c);
+                    if (w < best_weight) {
                         best_weight = w;
                         best_value = ShowKinds{ .pickval = .{ .{ t, i }, c } };
-                    },
+                    }
                 }
             }
         }
-
         return best_value;
     }
 
@@ -171,7 +170,6 @@ pub const Game = struct {
     fn pos_indices(self: *const Game, comptime ht: usize, id: usize) FastU9 {
         const hi, const val, _, _ = lookup[id];
         const rwhi, const clhi = mini_lookup[hi];
-
         return self.occupied[ht][hi] &
             switch (ht) {
                 0 => self.value_masks[val][1] &
@@ -185,9 +183,6 @@ pub const Game = struct {
     }
 
     pub fn eval(self: *Game) EvalError!void {
-        return go(self);
-    }
-    fn go(self: *Game) EvalError!void {
         const sbf = self.showbestfree();
         switch (sbf) {
             .solved => return,
@@ -197,7 +192,7 @@ pub const Game = struct {
                 while (cands != 0) : (cands &= cands - 1) {
                     const c = @ctz(cands);
                     self.choose(idx, c);
-                    self.go() catch {
+                    self.eval() catch {
                         self.choose(idx, c);
                         continue;
                     };
@@ -209,7 +204,7 @@ pub const Game = struct {
                 while (cands != 0) : (cands &= cands - 1) {
                     const c = @ctz(cands);
                     const idx, const val = self.choose_alt(vti, c);
-                    self.go() catch {
+                    self.eval() catch {
                         self.choose(idx, val);
                         continue;
                     };
