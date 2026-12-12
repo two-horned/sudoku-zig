@@ -219,6 +219,28 @@ fn Buckets(length: usize, max_weight: usize) type {
 
         const Self = @This();
 
+        pub fn init(weight_fn: *const fn (usize) usize) Self {
+            var self: Self = undefined;
+            for (0..length) |i| self.weights[i] = weight_fn(i);
+            var counts: @TypeOf(self.bucket_heads) = @splat(0);
+            for (self.weights) |w| counts[w] += 1;
+            {
+                var acc = 0;
+                for (counts, self.bucket_heads) |c, *bh| {
+                    bh = acc;
+                    acc += c;
+                }
+            }
+            for (self.weights, 0..) |w, i| {
+                const c = counts[w];
+                const bh = self.bucket_heads[w];
+                self.buckets[bh + c - 1] = i;
+                counts[w] -= 1;
+            }
+            for (self.buckets, 0..) |b, i| self.bucket_index[b] = i;
+            return self;
+        }
+
         pub fn delete_min(self: *Self) usize {
             const min = self.buckets[self.bucket_heads[0]];
             const w = self.weights[min];
