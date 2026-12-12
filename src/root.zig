@@ -1,18 +1,9 @@
+const std = @import("std");
+
 fn FastUInt(comptime width: usize) type {
-    return if (width <= @bitSizeOf(usize))
-        usize
-    else switch (@bitSizeOf(usize) - @clz(width - 1)) {
-        else => @compileError("No fast integer type found."),
-        0 => u1,
-        1 => u2,
-        2 => u4,
-        3 => u8,
-        4 => u16,
-        5 => u32,
-        6 => u64,
-        7 => u128,
-        8 => u256,
-    };
+    if (width <= @bitSizeOf(usize)) return usize;
+    const bit_bits = @bitSizeOf(usize) - @clz(width - 1);
+    return @Int(.unsigned, 2 << bit_bits);
 }
 
 const FastU9 = FastUInt(9);
@@ -96,6 +87,9 @@ pub const Game = struct {
     occupied: [3][9]FastU9 = @splat(@splat(0x1FF)),
     house_masks: [3][9]FastU9 = @splat(@splat(0x1FF)),
     value_masks: [9][3]FastU9 = @splat(@splat(0x1FF)),
+    valid_cache_entries: [4]FastU81 = @splat(0),
+    candidate_cache: [81]FastU9 = undefined,
+    pos_indices_cache: [3][9][9]FastU9 = undefined,
 
     pub fn choose(self: *Game, idx: usize, val: usize) void {
         self.board[idx] = @as(u8, @intCast(val));
@@ -215,3 +209,79 @@ pub const Game = struct {
         return error.Unsolvable;
     }
 };
+
+fn Buckets(length: usize, max_weight: usize) type {
+    return struct {
+        weights: [length]usize,
+        buckets: [length]usize,
+        bucket_heads: [max_weight + 1]usize,
+        bucket_index: [length]usize,
+
+        const Self = @This();
+
+        pub fn delete_min(self: *Self) usize {
+            const min = self.buckets[self.bucket_heads[0]];
+            const w = self.weights[min];
+            {
+                var i = w;
+                while (i > 0) : (i -= 1) self.bucket_heads[i] += 1;
+            }
+            self.bucket_heads[0] += 1;
+            return min;
+        }
+
+        pub fn delete(self: *Self, idx: usize) void {
+            const w = self.weights[idx];
+            const bh = self.buffer_head[0];
+            for (0..w) |_| self.decrease(idx);
+            self.swap(idx, bh);
+            self.bucket_heads[0] += 1;
+            self.weights[idx] = w;
+        }
+
+        pub fn revive(self: *Self, idx: usize) void {
+            const w = self.weights[idx];
+            const bt = self.bucket_heads[0] - 1;
+            self.swap(idx, bt);
+            self.bucket_heads[0] -= 1;
+            self.weights[idx] = 0;
+            for (0..w) |_| self.increase(idx);
+        }
+
+        pub fn is_deleted(self: *const Self, idx: usize) bool {
+            const w = self.weights[idx];
+            const bi = self.bucket_index[idx];
+            const bh = self.bucket_heads[w];
+            return bh <= bi;
+        }
+
+        pub fn weight(self: *const Self, idx: usize) usize {
+            return self.weights[idx];
+        }
+
+        inline fn swap(self: *Self, idx: usize, bts: usize) void {
+            const bi = self.bucket_index[idx];
+            const bucket_content = self.buckets[bts];
+            self.buckets[bi] = bucket_content;
+            self.buckets[bts] = idx;
+            self.bucket_index[bucket_content] = bi;
+            self.bucket_index[idx] = bts;
+        }
+
+        pub fn decrease(self: *Self, idx: usize) void {
+            const w = self.weights[idx];
+            const bh = self.bucket_heads[w];
+            self.swap(idx, bh);
+            self.bucket_heads[w] += 1;
+            self.weights[idx] -= 1;
+        }
+
+        pub fn increase(self: *Self, idx: usize) void {
+            const wn = self.weights[idx] + 1;
+            const bt = self.bucket_heads[wn] - 1;
+            self.swap(idx, bt);
+            self.bucket_heads[wn] -= 1;
+            self.weights[idx] += 1;
+        }
+    };
+}
