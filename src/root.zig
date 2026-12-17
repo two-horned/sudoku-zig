@@ -63,7 +63,7 @@ fn get_ray_r(mask: FastU9, i: usize) FastU9 {
 }
 
 fn get_ray_c(mask: FastU9, i: usize) FastU9 {
-    const j = 0b111 & 0b10101 * (0b100100100 & mask << @intCast(2 - i)) >> 6;
+    const j = 0b111 & 0b10101 * (0b1001001 & mask >> i) >> 4;
     return ray_maker[j];
 }
 
