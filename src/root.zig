@@ -3,7 +3,7 @@ const std = @import("std");
 fn FastUInt(comptime width: usize) type {
     if (width <= @bitSizeOf(usize)) return usize;
     const bit_bits = @bitSizeOf(usize) - @clz(width - 1);
-    return @Int(.unsigned, 2 << bit_bits);
+    return @Int(.unsigned, @shlExact(2, bit_bits));
 }
 
 const FastU9 = FastUInt(9);
@@ -39,7 +39,7 @@ const ray_maker = b: {
         while (f != 0) {
             const c = @ctz(f);
             f &= f - 1;
-            tmp[7 - i] ^= 0b111 << 3 * c;
+            tmp[7 - i] ^= @shlExact(0b111, 3 * c);
         }
     }
     break :b tmp;
@@ -47,7 +47,7 @@ const ray_maker = b: {
 
 const yar_maker = b: {
     var tmp: [8]FastU9 = @splat(0x1FF);
-    for (0..8) |i| tmp[7 - i] ^= i ^ (i << 3) ^ (i << 6);
+    for (0..8) |i| tmp[7 - i] ^= i ^ @shlExact(i, 3) ^ @shlExact(i, 6);
     break :b tmp;
 };
 
@@ -63,7 +63,7 @@ fn get_ray_r(mask: FastU9, i: usize) FastU9 {
 }
 
 fn get_ray_c(mask: FastU9, i: usize) FastU9 {
-    const j = 0b111 & 0b10101 * (0b1001001 & mask >> i) >> 4;
+    const j = 0b111 & 0b10101 * (0b1001001 & mask >> @intCast(i)) >> 4;
     return ray_maker[j];
 }
 
@@ -81,79 +81,145 @@ const ShowKinds = union(enum) {
     solved,
 };
 
+fn translate(vht: [2]u8, idx: usize) struct { usize, usize } {
+    const ht, const id = vht;
+    const val, const hi, _, _ = lookup[id];
+    const true_idx = rev_lookup[ht][hi][idx];
+    return .{ true_idx, val };
+}
+
 pub const Game = struct {
     board: [81]u8 = undefined,
     frees: [4]FastU81 = @splat(0x1FFFFFFFFFFFFFFFFFFFF),
     occupied: [3][9]FastU9 = @splat(@splat(0x1FF)),
     house_masks: [3][9]FastU9 = @splat(@splat(0x1FF)),
     value_masks: [9][3]FastU9 = @splat(@splat(0x1FF)),
-    valid_cache_entries: [4]FastU81 = @splat(0),
-    candidate_cache: [81]FastU9 = undefined,
-    pos_indices_cache: [3][9][9]FastU9 = undefined,
+    buckets: Buckets(324, 9) = undefined,
 
     pub fn choose(self: *Game, idx: usize, val: usize) void {
-        self.board[idx] = @as(u8, @intCast(val));
-        self.update_masks(idx, val);
-    }
-
-    fn choose_alt(self: *Game, vht: [2]u8, idx: usize) [2]usize {
-        const ht, const id = vht;
-        const hi, const val, _, _ = lookup[id];
-        const true_idx = rev_lookup[ht][hi][idx];
-        self.choose(true_idx, val);
-        return .{ true_idx, val };
-    }
-
-    fn update_masks(self: *Game, idx: usize, val: usize) void {
-        self.frees[3] ^= @as(FastU81, 1) << @intCast(idx);
-        const one = @as(FastU9, 1);
-        const mask = one << @intCast(val);
+        self.board[idx] = @intCast(val);
+        self.frees[3] ^= @shlExact(@as(FastU81, 1), @intCast(idx));
+        const one: FastU9 = 1;
+        const mask = @shlExact(one, @intCast(val));
         const houses = lookup[idx];
+        const val_jump = 9 * val;
         inline for (0..3) |ht| {
             const hi = houses[ht];
-            self.frees[ht] ^= @as(FastU81, 1) << @intCast(hi * 9 + val);
+            self.frees[ht] ^= @shlExact(@as(FastU81, 1), @intCast(val_jump + hi));
             self.house_masks[ht][hi] ^= mask;
-            self.value_masks[val][ht] ^= one << @intCast(hi);
-            self.occupied[ht][hi] ^= one << @intCast(houses[ht ^ 1]);
+            self.value_masks[val][ht] ^= @shlExact(one, @intCast(hi));
+            self.occupied[ht][hi] ^= @shlExact(one, @intCast(houses[ht ^ 1]));
         }
     }
 
-    fn showbestfree(self: *const Game) ShowKinds {
-        var best_value: ShowKinds = .solved;
-        var best_weight: usize = 10;
-        {
-            var f = self.frees[3];
-            while (f != 0) : (f &= f - 1) {
-                const i = @ctz(f);
-                const c = self.candidates(i);
-                if (c == 0) return .failed;
-                if (c & (c - 1) == 0) return ShowKinds{ .pickidx = .{ i, c } };
-                if (best_weight > 2) {
-                    const w = @popCount(c);
-                    if (w < best_weight) {
-                        best_weight = w;
-                        best_value = ShowKinds{ .pickidx = .{ i, c } };
-                    }
-                }
+    fn diff(self: *const Game, idx: usize, val: usize) FastU81 {
+        const cm1: FastU81 = 0x1008040201008040201;
+        const cm2: FastU81 = 0x10101010101010101;
+        const r, const c, const s, _ = lookup[idx];
+        const vmv = &self.value_masks[val];
+        const pos_r = b: {
+            const rwhi, _ = mini_lookup[r];
+            break :b vmv[1] & get_ray_r(vmv[2], rwhi);
+        };
+        const pos_c = b: {
+            const rwhi, _ = mini_lookup[c];
+            break :b vmv[0] & get_ray_c(vmv[2], rwhi);
+        };
+        const pos_s = b: {
+            const rwhi, const clhi = mini_lookup[s];
+            break :b get_ray_r(vmv[0], rwhi) & get_yar_r(vmv[1], clhi);
+        };
+        const r_pos = @shlExact(pos_r, @intCast(r * 9));
+        const c_spread = 0xFF & pos_c | @shlExact(0x100 & pos_c, 8);
+        const c_pos = @shlExact(cm1 & (cm2 * c_spread), c);
+        const s_prep = (0x70381C0 & (0b1001001 * (0x7007007 & (0x40201 * pos_s)))) >> 6;
+        const sr, const sc = mini_lookup[s];
+        const s_pos = @shlExact(@shlExact(s_prep, @intCast(27 * sr)), @intCast(3 * sc));
+        const free = self.frees[3] ^ @shlExact(@as(FastU81, 1), @intCast(idx));
+        return free & (r_pos | c_pos | s_pos);
+    }
+
+    fn updating_choose(self: *Game, idx: usize, val: usize) void {
+        const val_jump = 9 * val;
+        var to_decr = self.diff(idx, val);
+        var cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
+        self.choose(idx, val);
+        self.buckets.delete(idx);
+        inline for (1..4, lookup[idx][0..3]) |m, i|
+            self.buckets.delete(81 * m + val_jump + i);
+        // decrease value related
+        while (to_decr != 0) : (to_decr &= to_decr - 1) {
+            const c = @ctz(to_decr);
+            self.buckets.decrease(c);
+            inline for (1..4, lookup[c][0..3]) |m, i| {
+                const k = 81 * m + val_jump + i;
+                self.buckets.decrease(k);
             }
         }
-        inline for (0..3) |t| {
-            var f = self.frees[t];
-            while (f != 0) : (f &= f - 1) {
-                const i = @ctz(f);
-                const c = self.pos_indices(t, i);
-                if (c == 0) return .failed;
-                if (c & (c - 1) == 0) return ShowKinds{ .pickval = .{ .{ t, i }, c } };
-                if (best_weight > 2) {
-                    const w = @popCount(c);
-                    if (w < best_weight) {
-                        best_weight = w;
-                        best_value = ShowKinds{ .pickval = .{ .{ t, i }, c } };
-                    }
-                }
+        to_decr = undefined;
+        // decrease other-values related
+        const houses = lookup[idx][0..3];
+        while (cands != 0) : (cands &= cands - 1) {
+            const v = @ctz(cands);
+            inline for (1..4, houses) |m, i| {
+                const k = 81 * m + 9 * v + i;
+                self.buckets.decrease(k);
             }
         }
-        return best_value;
+        cands = undefined;
+    }
+
+    fn updating_unchoose(self: *Game, idx: usize, val: usize) void {
+        const val_jump = 9 * val;
+        self.choose(idx, val);
+        var to_incr = self.diff(idx, val);
+        var cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
+        self.buckets.revive(idx);
+        inline for (1..4, lookup[idx][0..3]) |m, i|
+            self.buckets.revive(81 * m + val_jump + i);
+        // increase value related
+        while (to_incr != 0) : (to_incr &= to_incr - 1) {
+            const c = @ctz(to_incr);
+            self.buckets.increase(c);
+            inline for (1..4, lookup[c][0..3]) |m, i| {
+                const k = 81 * m + val_jump + i;
+                self.buckets.increase(k);
+            }
+        }
+        to_incr = undefined;
+        // increase other-values related
+        const houses = lookup[idx][0..3];
+        while (cands != 0) : (cands &= cands - 1) {
+            const v = @ctz(cands);
+            inline for (1..4, houses) |m, i| {
+                const k = 81 * m + 9 * v + i;
+                self.buckets.increase(k);
+            }
+        }
+        cands = undefined;
+    }
+
+    fn get_min(self: *const Game) ShowKinds {
+        if (self.buckets.size() == 0) return .solved;
+        const min = self.buckets.get_min();
+        const w = self.buckets.weight(min);
+        if (w == 0) return .failed;
+        return switch (min) {
+            0...80 => .{ .pickidx = .{ @intCast(min), self.candidates(min) } },
+            81...161 => b: {
+                const c: u8 = @intCast(min - 81);
+                break :b .{ .pickval = .{ .{ 0, c }, self.pos_indices(0, c) } };
+            },
+            162...242 => b: {
+                const c: u8 = @intCast(min - 162);
+                break :b .{ .pickval = .{ .{ 1, c }, self.pos_indices(1, c) } };
+            },
+            243...323 => b: {
+                const c: u8 = @intCast(min - 243);
+                break :b .{ .pickval = .{ .{ 2, c }, self.pos_indices(2, c) } };
+            },
+            else => unreachable,
+        };
     }
 
     fn candidates(self: *const Game, idx: usize) FastU9 {
@@ -162,22 +228,35 @@ pub const Game = struct {
     }
 
     fn pos_indices(self: *const Game, comptime ht: usize, id: usize) FastU9 {
-        const hi, const val, _, _ = lookup[id];
+        const val, const hi, _, _ = lookup[id];
         const rwhi, const clhi = mini_lookup[hi];
+        const vmv = &self.value_masks[val];
         return self.occupied[ht][hi] &
             switch (ht) {
-                0 => self.value_masks[val][1] &
-                    get_ray_r(self.value_masks[val][2], rwhi),
-                1 => self.value_masks[val][0] &
-                    get_ray_c(self.value_masks[val][2], rwhi),
-                2 => get_ray_r(self.value_masks[val][0], rwhi) &
-                    get_yar_r(self.value_masks[val][1], clhi),
+                0 => vmv[1] & get_ray_r(vmv[2], rwhi),
+                1 => vmv[0] & get_ray_c(vmv[2], rwhi),
+                2 => get_ray_r(vmv[0], rwhi) & get_yar_r(vmv[1], clhi),
                 else => unreachable,
             };
     }
 
     pub fn eval(self: *Game) EvalError!void {
-        const sbf = self.showbestfree();
+        self.buckets = @TypeOf(self.buckets).init(self, Game.weight_fn);
+        return self.go();
+    }
+
+    fn weight_fn(self: *const Game, c: usize) usize {
+        return @popCount(switch (c) {
+            0...80 => self.candidates(c),
+            81...161 => self.pos_indices(0, c - 81),
+            162...242 => self.pos_indices(1, c - 162),
+            243...323 => self.pos_indices(2, c - 243),
+            else => unreachable,
+        });
+    }
+
+    fn go(self: *Game) EvalError!void {
+        const sbf = self.get_min();
         switch (sbf) {
             .solved => return,
             .failed => return error.Unsolvable,
@@ -185,9 +264,9 @@ pub const Game = struct {
                 const idx, var cands = ok;
                 while (cands != 0) : (cands &= cands - 1) {
                     const c = @ctz(cands);
-                    self.choose(idx, c);
-                    self.eval() catch {
-                        self.choose(idx, c);
+                    self.updating_choose(idx, c);
+                    self.go() catch {
+                        self.updating_unchoose(idx, c);
                         continue;
                     };
                     return;
@@ -197,9 +276,10 @@ pub const Game = struct {
                 const vti, var cands = ok;
                 while (cands != 0) : (cands &= cands - 1) {
                     const c = @ctz(cands);
-                    const idx, const val = self.choose_alt(vti, c);
-                    self.eval() catch {
-                        self.choose(idx, val);
+                    const idx, const val = translate(vti, c);
+                    self.updating_choose(idx, val);
+                    self.go() catch {
+                        self.updating_unchoose(idx, val);
                         continue;
                     };
                     return;
@@ -211,98 +291,111 @@ pub const Game = struct {
 };
 
 fn Buckets(length: usize, max_weight: usize) type {
+    // const wint = std.math.IntFittingRange(0, max_weight);
+    // const lint = std.math.IntFittingRange(0, length);
     return struct {
         weights: [length]usize,
         buckets: [length]usize,
-        bucket_heads: [max_weight + 1]usize,
-        bucket_index: [length]usize,
+        heads: [max_weight + 1]usize,
+        index: [length]usize,
 
         const Self = @This();
 
-        pub fn init(weight_fn: *const fn (usize) usize) Self {
+        pub fn init(context: anytype, weight_fn: *const fn (@TypeOf(context), usize) usize) Self {
             var self: Self = undefined;
-            for (0..length) |i| self.weights[i] = weight_fn(i);
-            var counts: @TypeOf(self.bucket_heads) = @splat(0);
+            for (0..length) |i| self.weights[i] = weight_fn(context, i);
+            var counts: @TypeOf(self.heads) = @splat(0);
             for (self.weights) |w| counts[w] += 1;
             {
-                var acc = 0;
-                for (counts, self.bucket_heads) |c, *bh| {
-                    bh = acc;
+                var acc: usize = 0;
+                for (counts, 0..) |c, i| {
+                    self.heads[i] = acc;
                     acc += c;
                 }
             }
             for (self.weights, 0..) |w, i| {
                 const c = counts[w];
-                const bh = self.bucket_heads[w];
+                const bh = self.heads[w];
                 self.buckets[bh + c - 1] = i;
                 counts[w] -= 1;
             }
-            for (self.buckets, 0..) |b, i| self.bucket_index[b] = i;
+            for (self.buckets, 0..) |b, i| self.index[b] = i;
             return self;
         }
 
+        pub inline fn size(self: *const Self) usize {
+            return length - self.heads[0];
+        }
+
+        pub inline fn get_min(self: *const Self) usize {
+            std.debug.assert(self.size() != 0);
+            const min = self.buckets[self.heads[0]];
+            return min;
+        }
+
         pub fn delete_min(self: *Self) usize {
-            const min = self.buckets[self.bucket_heads[0]];
+            const min = self.get_min();
             const w = self.weights[min];
             {
                 var i = w;
-                while (i > 0) : (i -= 1) self.bucket_heads[i] += 1;
+                while (i != 0) : (i -= 1) self.heads[i] += 1;
             }
-            self.bucket_heads[0] += 1;
+            self.heads[0] += 1;
             return min;
         }
 
         pub fn delete(self: *Self, idx: usize) void {
+            std.debug.assert(!self.is_deleted(idx));
             const w = self.weights[idx];
-            const bh = self.buffer_head[0];
+            const bh = self.heads[0];
             for (0..w) |_| self.decrease(idx);
             self.swap(idx, bh);
-            self.bucket_heads[0] += 1;
+            self.heads[0] += 1;
             self.weights[idx] = w;
         }
 
         pub fn revive(self: *Self, idx: usize) void {
+            std.debug.assert(self.is_deleted(idx));
             const w = self.weights[idx];
-            const bt = self.bucket_heads[0] - 1;
+            const bt = self.heads[0] - 1;
             self.swap(idx, bt);
-            self.bucket_heads[0] -= 1;
+            self.heads[0] -= 1;
             self.weights[idx] = 0;
             for (0..w) |_| self.increase(idx);
         }
 
         pub fn is_deleted(self: *const Self, idx: usize) bool {
-            const w = self.weights[idx];
-            const bi = self.bucket_index[idx];
-            const bh = self.bucket_heads[w];
-            return bh <= bi;
+            return self.index[idx] < self.heads[0];
         }
 
-        pub fn weight(self: *const Self, idx: usize) usize {
+        pub inline fn weight(self: *const Self, idx: usize) usize {
             return self.weights[idx];
         }
 
         inline fn swap(self: *Self, idx: usize, bts: usize) void {
-            const bi = self.bucket_index[idx];
+            const bi = self.index[idx];
             const bucket_content = self.buckets[bts];
             self.buckets[bi] = bucket_content;
             self.buckets[bts] = idx;
-            self.bucket_index[bucket_content] = bi;
-            self.bucket_index[idx] = bts;
+            self.index[bucket_content] = bi;
+            self.index[idx] = bts;
         }
 
         pub fn decrease(self: *Self, idx: usize) void {
+            std.debug.assert(!self.is_deleted(idx));
             const w = self.weights[idx];
-            const bh = self.bucket_heads[w];
+            const bh = self.heads[w];
             self.swap(idx, bh);
-            self.bucket_heads[w] += 1;
+            self.heads[w] += 1;
             self.weights[idx] -= 1;
         }
 
         pub fn increase(self: *Self, idx: usize) void {
+            std.debug.assert(!self.is_deleted(idx));
             const wn = self.weights[idx] + 1;
-            const bt = self.bucket_heads[wn] - 1;
+            const bt = self.heads[wn] - 1;
             self.swap(idx, bt);
-            self.bucket_heads[wn] -= 1;
+            self.heads[wn] -= 1;
             self.weights[idx] += 1;
         }
     };
