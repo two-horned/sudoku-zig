@@ -144,25 +144,40 @@ pub const Game = struct {
         var to_decr = self.diff(idx, val);
         var cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
         self.choose(idx, val);
-        self.buckets.delete(idx);
-        inline for (1..4, lookup[idx][0..3]) |m, i|
-            self.buckets.delete(81 * m + val_jump + i);
         // decrease value related
         while (to_decr != 0) : (to_decr &= to_decr - 1) {
             const c = @ctz(to_decr);
             self.buckets.decrease(c);
             inline for (1..4, lookup[c][0..3]) |m, i| {
                 const k = 81 * m + val_jump + i;
+                if (self.buckets.is_deleted(k)) {
+                    std.debug.print(
+                        "Already deleted(to_decr): idx={d}, val={d}, c={d}, m={d}, i={d}, k={d}\n",
+                        .{ idx, val, c, m, i, k },
+                    );
+                    unreachable;
+                }
                 self.buckets.decrease(k);
             }
         }
         to_decr = undefined;
+        // delete stuff
+        self.buckets.delete(idx);
+        inline for (1..4, lookup[idx][0..3]) |m, i|
+            self.buckets.delete(81 * m + val_jump + i);
         // decrease other-values related
         const houses = lookup[idx][0..3];
         while (cands != 0) : (cands &= cands - 1) {
             const v = @ctz(cands);
             inline for (1..4, houses) |m, i| {
                 const k = 81 * m + 9 * v + i;
+                if (self.buckets.is_deleted(k)) {
+                    std.debug.print(
+                        "Already deleted(cand): idx={d}, val={d}, v={d}, m={d}, i={d}, k={d}\n",
+                        .{ idx, val, v, m, i, k },
+                    );
+                    unreachable;
+                }
                 self.buckets.decrease(k);
             }
         }
@@ -174,6 +189,7 @@ pub const Game = struct {
         self.choose(idx, val);
         var to_incr = self.diff(idx, val);
         var cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
+        // revive stuff
         self.buckets.revive(idx);
         inline for (1..4, lookup[idx][0..3]) |m, i|
             self.buckets.revive(81 * m + val_jump + i);
