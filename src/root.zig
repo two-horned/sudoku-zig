@@ -94,7 +94,7 @@ pub const Game = struct {
     occupied: [3][9]FastU9 = @splat(@splat(0x1FF)),
     house_masks: [3][9]FastU9 = @splat(@splat(0x1FF)),
     value_masks: [9][3]FastU9 = @splat(@splat(0x1FF)),
-    buckets: Buckets(324, 9) = undefined,
+    buckets: Buckets(@This(), 324, 9) = undefined,
 
     pub fn choose(self: *Game, idx: usize, val: usize) void {
         self.board[idx] = @intCast(val);
@@ -110,6 +110,33 @@ pub const Game = struct {
             self.value_masks[val][ht] ^= @shlExact(one, @intCast(hi));
             self.occupied[ht][hi] ^= @shlExact(one, @intCast(houses[ht ^ 1]));
         }
+    }
+
+    fn diff_slow(self: *const Game, idx: usize, val: usize) FastU81 {
+        const selected = lookup[idx];
+        const val_bit: FastU9 = @as(FastU9, 1) << @intCast(val);
+        var result: FastU81 = 0;
+
+        for (0..81) |c| {
+            if (c == idx) continue;
+
+            const cell_bit: FastU81 = @as(FastU81, 1) << @intCast(c);
+            if (self.frees[3] & cell_bit == 0) continue;
+
+            const pos = lookup[c];
+
+            const shares_house =
+                pos[0] == selected[0] or
+                pos[1] == selected[1] or
+                pos[2] == selected[2];
+
+            if (!shares_house) continue;
+            if (self.candidates(c) & val_bit == 0) continue;
+
+            result |= cell_bit;
+        }
+
+        return result;
     }
 
     fn diff(self: *const Game, idx: usize, val: usize) FastU81 {
@@ -136,7 +163,9 @@ pub const Game = struct {
         const sr, const sc = mini_lookup[s];
         const s_pos = @shlExact(@shlExact(s_prep, @intCast(27 * sr)), @intCast(3 * sc));
         const free = self.frees[3] ^ @shlExact(@as(FastU81, 1), @intCast(idx));
-        return free & (r_pos | c_pos | s_pos);
+        const result = free & (r_pos | c_pos | s_pos);
+        std.debug.assert(result == self.diff_slow(idx, val));
+        return result;
     }
 
     fn updating_choose(self: *Game, idx: usize, val: usize) void {
@@ -308,7 +337,7 @@ pub const Game = struct {
     }
 };
 
-fn Buckets(length: usize, max_weight: usize) type {
+fn Buckets(context: type, length: usize, max_weight: usize) type {
     // const wint = std.math.IntFittingRange(0, max_weight);
     // const lint = std.math.IntFittingRange(0, length);
     return struct {
@@ -316,12 +345,16 @@ fn Buckets(length: usize, max_weight: usize) type {
         buckets: [length]usize,
         heads: [max_weight + 1]usize,
         index: [length]usize,
+        ctx: *const context,
+        weight_fn: *const fn (*const context, usize) usize,
 
         const Self = @This();
 
-        pub fn init(context: anytype, weight_fn: *const fn (@TypeOf(context), usize) usize) Self {
+        pub fn init(ctx: *const context, weight_fn: *const fn (*const context, usize) usize) Self {
             var self: Self = undefined;
-            for (0..length) |i| self.weights[i] = weight_fn(context, i);
+            self.ctx = ctx;
+            self.weight_fn = weight_fn;
+            for (0..length) |i| self.weights[i] = weight_fn(ctx, i);
             var counts: @TypeOf(self.heads) = @splat(0);
             for (self.weights) |w| counts[w] += 1;
             {
@@ -391,6 +424,7 @@ fn Buckets(length: usize, max_weight: usize) type {
         }
 
         pub inline fn weight(self: *const Self, idx: usize) usize {
+            std.debug.assert(self.weight_fn(self.ctx, idx) == self.weights[idx]);
             return self.weights[idx];
         }
 
