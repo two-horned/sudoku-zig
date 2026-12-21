@@ -404,6 +404,7 @@ fn Buckets(length: usize, max_weight: usize) type {
         pub fn decrease(self: *Self, idx: usize) void {
             std.debug.assert(!self.is_deleted(idx));
             const w = self.weights[idx];
+            std.debug.assert(w > 0);
             const bh = self.heads[w];
             self.swap(idx, bh);
             self.heads[w] += 1;
@@ -413,6 +414,7 @@ fn Buckets(length: usize, max_weight: usize) type {
         pub fn increase(self: *Self, idx: usize) void {
             std.debug.assert(!self.is_deleted(idx));
             const wn = self.weights[idx] + 1;
+            std.debug.assert(wn <= max_weight);
             const bt = self.heads[wn] - 1;
             self.swap(idx, bt);
             self.heads[wn] -= 1;
