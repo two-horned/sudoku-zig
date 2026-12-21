@@ -216,7 +216,7 @@ pub const Game = struct {
     }
 
     fn get_min(self: *const Game) ShowKinds {
-        if (self.buckets.size() == 0) return .solved;
+        if (self.buckets.is_empty()) return .solved;
         const min = self.buckets.get_min();
         const w = self.buckets.weight(min);
         if (w == 0) return .failed;
@@ -343,8 +343,12 @@ fn Buckets(length: usize, max_weight: usize) type {
             return length - self.heads[0];
         }
 
+        pub inline fn is_empty(self: *const Self) bool {
+            return self.size() == 0;
+        }
+
         pub inline fn get_min(self: *const Self) usize {
-            std.debug.assert(self.size() != 0);
+            std.debug.assert(!self.is_empty());
             const min = self.buckets[self.heads[0]];
             return min;
         }
@@ -380,7 +384,7 @@ fn Buckets(length: usize, max_weight: usize) type {
             for (0..w) |_| self.increase(idx);
         }
 
-        pub fn is_deleted(self: *const Self, idx: usize) bool {
+        pub inline fn is_deleted(self: *const Self, idx: usize) bool {
             return self.index[idx] < self.heads[0];
         }
 
