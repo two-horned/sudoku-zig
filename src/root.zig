@@ -117,22 +117,22 @@ pub const Game = struct {
         const cm2: FastU81 = 0x10101010101010101;
         const r, const c, const s, _ = lookup[idx];
         const vmv = &self.value_masks[val];
-        const pos_r = b: {
+        const pos_r: FastU81 = b: {
             const rwhi, _ = mini_lookup[r];
             break :b vmv[1] & get_ray_r(vmv[2], rwhi);
         };
-        const pos_c = b: {
+        const pos_c: FastU81 = b: {
             const rwhi, _ = mini_lookup[c];
             break :b vmv[0] & get_ray_c(vmv[2], rwhi);
         };
-        const pos_s = b: {
+        const pos_s: FastU81 = b: {
             const rwhi, const clhi = mini_lookup[s];
             break :b get_ray_r(vmv[0], rwhi) & get_yar_r(vmv[1], clhi);
         };
         const r_pos = @shlExact(pos_r, @intCast(r * 9));
         const c_spread = 0xFF & pos_c | @shlExact(0x100 & pos_c, 8);
         const c_pos = @shlExact(cm1 & (cm2 * c_spread), c);
-        const s_prep = (0x70381C0 & (0b1001001 * (0x7007007 & (0x40201 * pos_s)))) >> 6;
+        const s_prep = @shrExact(0x70381C0 & 0b1001001 * (0x7007007 & 0x40201 * pos_s), 6);
         const sr, const sc = mini_lookup[s];
         const s_pos = @shlExact(@shlExact(s_prep, @intCast(27 * sr)), @intCast(3 * sc));
         const free = self.frees[3] ^ @shlExact(@as(FastU81, 1), @intCast(idx));
@@ -187,32 +187,34 @@ pub const Game = struct {
     fn updating_unchoose(self: *Game, idx: usize, val: usize) void {
         const val_jump = 9 * val;
         self.choose(idx, val);
-        var to_incr = self.diff(idx, val);
-        var cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
+        // increase other-values related
+        const houses = lookup[idx][0..3];
+        {
+            var cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
+            while (cands != 0) : (cands &= cands - 1) {
+                const v = @ctz(cands);
+                inline for (1..4, houses) |m, i| {
+                    const k = 81 * m + 9 * v + i;
+                    self.buckets.increase(k);
+                }
+            }
+        }
         // revive stuff
         self.buckets.revive(idx);
         inline for (1..4, lookup[idx][0..3]) |m, i|
             self.buckets.revive(81 * m + val_jump + i);
         // increase value related
-        while (to_incr != 0) : (to_incr &= to_incr - 1) {
-            const c = @ctz(to_incr);
-            self.buckets.increase(c);
-            inline for (1..4, lookup[c][0..3]) |m, i| {
-                const k = 81 * m + val_jump + i;
-                self.buckets.increase(k);
+        {
+            var to_incr = self.diff(idx, val);
+            while (to_incr != 0) : (to_incr &= to_incr - 1) {
+                const c = @ctz(to_incr);
+                self.buckets.increase(c);
+                inline for (1..4, lookup[c][0..3]) |m, i| {
+                    const k = 81 * m + val_jump + i;
+                    self.buckets.increase(k);
+                }
             }
         }
-        to_incr = undefined;
-        // increase other-values related
-        const houses = lookup[idx][0..3];
-        while (cands != 0) : (cands &= cands - 1) {
-            const v = @ctz(cands);
-            inline for (1..4, houses) |m, i| {
-                const k = 81 * m + 9 * v + i;
-                self.buckets.increase(k);
-            }
-        }
-        cands = undefined;
     }
 
     fn get_min(self: *const Game) ShowKinds {
