@@ -96,7 +96,9 @@ pub const Game = struct {
     value_masks: [9][3]FastU9 = @splat(@splat(0x1FF)),
     buckets: Buckets(@This(), 324, 9) = undefined,
 
-    pub fn choose(self: *Game, idx: usize, val: usize) void {
+    const Self = @This();
+
+    pub fn choose(self: *Self, idx: usize, val: usize) void {
         self.board[idx] = @intCast(val);
         self.frees[3] ^= @shlExact(@as(FastU81, 1), @intCast(idx));
         const one: FastU9 = 1;
@@ -112,7 +114,7 @@ pub const Game = struct {
         }
     }
 
-    fn diff_slow(self: *const Game, idx: usize, val: usize) FastU81 {
+    fn diff_slow(self: *const Self, idx: usize, val: usize) FastU81 {
         const selected = lookup[idx];
         const val_bit: FastU9 = @as(FastU9, 1) << @intCast(val);
         var result: FastU81 = 0;
@@ -139,7 +141,7 @@ pub const Game = struct {
         return result;
     }
 
-    fn diff(self: *const Game, idx: usize, val: usize) FastU81 {
+    fn diff(self: *const Self, idx: usize, val: usize) FastU81 {
         const cm1: FastU81 = 0x1008040201008040201;
         const cm2: FastU81 = 0x10101010101010101;
         const r, const c, const s, _ = lookup[idx];
@@ -168,7 +170,7 @@ pub const Game = struct {
         return result;
     }
 
-    fn updating_choose(self: *Game, idx: usize, val: usize) void {
+    fn updating_choose(self: *Self, idx: usize, val: usize) void {
         const val_jump = 9 * val;
         var to_decr = self.diff(idx, val);
         var cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
@@ -213,7 +215,7 @@ pub const Game = struct {
         cands = undefined;
     }
 
-    fn updating_unchoose(self: *Game, idx: usize, val: usize) void {
+    fn updating_unchoose(self: *Self, idx: usize, val: usize) void {
         const val_jump = 9 * val;
         self.choose(idx, val);
         // increase other-values related
@@ -246,7 +248,7 @@ pub const Game = struct {
         }
     }
 
-    fn get_min(self: *const Game) ShowKinds {
+    fn get_min(self: *const Self) ShowKinds {
         if (self.buckets.is_empty()) return .solved;
         const min = self.buckets.get_min();
         const w = self.buckets.weight(min);
@@ -269,12 +271,12 @@ pub const Game = struct {
         };
     }
 
-    fn candidates(self: *const Game, idx: usize) FastU9 {
+    fn candidates(self: *const Self, idx: usize) FastU9 {
         const i, const j, const k, _ = lookup[idx];
         return self.house_masks[0][i] & self.house_masks[1][j] & self.house_masks[2][k];
     }
 
-    fn pos_indices(self: *const Game, comptime ht: usize, id: usize) FastU9 {
+    fn pos_indices(self: *const Self, comptime ht: usize, id: usize) FastU9 {
         const val, const hi, _, _ = lookup[id];
         const rwhi, const clhi = mini_lookup[hi];
         const vmv = &self.value_masks[val];
@@ -287,12 +289,12 @@ pub const Game = struct {
             };
     }
 
-    pub fn eval(self: *Game) EvalError!void {
+    pub fn eval(self: *Self) EvalError!void {
         self.buckets = @TypeOf(self.buckets).init(self, Game.weight_fn);
         return self.go();
     }
 
-    fn weight_fn(self: *const Game, c: usize) usize {
+    fn weight_fn(self: *const Self, c: usize) usize {
         return @popCount(switch (c) {
             0...80 => self.candidates(c),
             81...161 => self.pos_indices(0, c - 81),
@@ -302,7 +304,7 @@ pub const Game = struct {
         });
     }
 
-    fn go(self: *Game) EvalError!void {
+    fn go(self: *Self) EvalError!void {
         const sbf = self.get_min();
         switch (sbf) {
             .solved => return,
