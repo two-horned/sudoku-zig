@@ -165,12 +165,12 @@ pub const Game = struct {
             const rwhi, const clhi = mini_lookup[s];
             break :b get_ray_r(vmv[0], rwhi) & get_yar_r(vmv[1], clhi);
         };
-        const r_pos = @shlExact(pos_r, @intCast(r * 9));
+        const r_pos = @shlExact(pos_r, @intCast(9 * r));
         const c_spread = 0xFF & pos_c | @shlExact(0x100 & pos_c, 8);
         const c_pos = @shlExact(cm1 & (cm2 * c_spread), c);
         const s_prep = @shrExact(0x70381C0 & 0b1001001 * (0x7007007 & 0x40201 * pos_s), 6);
         const sr, const sc = mini_lookup[s];
-        const s_pos = @shlExact(@shlExact(s_prep, @intCast(27 * sr)), @intCast(3 * sc));
+        const s_pos = @shlExact(s_prep, @intCast(27 * sr + 3 * sc));
         const free = self.frees[3] ^ @shlExact(@as(FastU81, 1), @intCast(idx));
         const result = free & (r_pos | c_pos | s_pos);
         const expected = self.diff_slow(idx, val);
@@ -190,14 +190,15 @@ pub const Game = struct {
 
     fn updating_choose(self: *Self, idx: usize, val: usize) void {
         const val_jump = 9 * val;
-        var to_decr = self.diff(idx, val);
+        const houses = lookup[idx][0..3];
+        var to_decr = self.diff_slow(idx, val);
         var cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
         self.choose(idx, val);
         // decrease value related
         while (to_decr != 0) : (to_decr &= to_decr - 1) {
             const c = @ctz(to_decr);
             self.buckets.decrease(c);
-            inline for (1..4, lookup[c][0..3]) |m, i| {
+            inline for (1.., lookup[c][0..3]) |m, i| {
                 const k = 81 * m + val_jump + i;
                 // if (self.buckets.is_deleted(k)) {
                 //     std.debug.print(
@@ -212,13 +213,12 @@ pub const Game = struct {
         to_decr = undefined;
         // delete stuff
         self.buckets.delete(idx);
-        inline for (1..4, lookup[idx][0..3]) |m, i|
+        inline for (1.., houses) |m, i|
             self.buckets.delete(81 * m + val_jump + i);
         // decrease other-values related
-        const houses = lookup[idx][0..3];
         while (cands != 0) : (cands &= cands - 1) {
             const v = @ctz(cands);
-            inline for (1..4, houses) |m, i| {
+            inline for (1.., houses) |m, i| {
                 const k = 81 * m + 9 * v + i;
                 // if (self.buckets.is_deleted(k)) {
                 //     std.debug.print(
@@ -235,26 +235,26 @@ pub const Game = struct {
 
     fn updating_unchoose(self: *Self, idx: usize, val: usize) void {
         const val_jump = 9 * val;
+        const houses = lookup[idx][0..3];
         self.choose(idx, val);
         // increase other-values related
-        const houses = lookup[idx][0..3];
         {
             var cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
             while (cands != 0) : (cands &= cands - 1) {
                 const v = @ctz(cands);
-                inline for (1..4, houses) |m, i| {
+                inline for (1.., houses) |m, i| {
                     const k = 81 * m + 9 * v + i;
                     self.buckets.increase(k);
                 }
             }
         }
         // revive stuff
-        self.buckets.revive(idx);
-        inline for (1..4, lookup[idx][0..3]) |m, i|
-            self.buckets.revive(81 * m + val_jump + i);
+        self.buckets.restore(idx);
+        inline for (1.., houses) |m, i|
+            self.buckets.restore(81 * m + val_jump + i);
         // increase value related
         {
-            var to_incr = self.diff(idx, val);
+            var to_incr = self.diff_slow(idx, val);
             while (to_incr != 0) : (to_incr &= to_incr - 1) {
                 const c = @ctz(to_incr);
                 self.buckets.increase(c);
