@@ -250,6 +250,22 @@ pub const Game = struct {
 
     fn get_min(self: *const Self) ShowKinds {
         if (self.buckets.is_empty()) return .solved;
+        {
+            // mirror buckets.get_min()
+            const min = self.buckets.buckets[self.buckets.heads[0]];
+            const w = self.buckets.weights[min];
+            const expected_w = self.weight_fn(min);
+            if (w != expected_w) {
+                std.debug.print("min = {}, w = {}, expected_w = {}, heads[0] = {}, index[min] = {} \n", .{
+                    min,
+                    w,
+                    expected_w,
+                    self.buckets.heads[0],
+                    self.buckets.index[min],
+                });
+                unreachable;
+            }
+        }
         const min = self.buckets.get_min();
         const w = self.buckets.weight(min);
         if (w == 0) return .failed;
