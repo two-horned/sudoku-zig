@@ -130,22 +130,6 @@ pub const Game = struct {
         }
     }
 
-    fn diff_slow(self: *const Self, idx: usize, val: usize) FastU81 {
-        const row, const col, const sqr, _ = lookup[idx];
-        const val_bit = @shlExact(@as(FastU9, 1), @intCast(val));
-        var result: FastU81 = 0;
-
-        var free = self.frees[3] ^ @shlExact(@as(FastU81, 1), @intCast(idx));
-        while (free != 0) : (free &= free - 1) {
-            const i = @ctz(free);
-            const r, const c, const s, _ = lookup[i];
-            if (row != r and col != c and sqr != s) continue;
-            if (self.candidates(i) & val_bit == 0) continue;
-            result ^= @shlExact(@as(FastU81, 1), @intCast(i));
-        }
-        return result;
-    }
-
     fn diff(self: *const Self, idx: usize, val: usize) FastU81 {
         const cm1: FastU81 = 0x1008040201008040201;
         const cm2: FastU81 = 0x10101010101010101;
@@ -164,32 +148,20 @@ pub const Game = struct {
             break :b get_ray_r(vmv[0], rwhi) & get_yar_r(vmv[1], clhi);
         };
         const r_pos = @shlExact(pos_r, @intCast(9 * r));
-        const c_spread = 0xFF & pos_c | @shlExact(0x100 & pos_c, 8);
-        const c_pos = @shlExact(cm1 & (cm2 * c_spread), c);
+        const c_head = cm1 & (cm2 * (0xFF & pos_c));
+        const c_tail = @shlExact(0x100 & pos_c, 64);
+        const c_pos = @shlExact(c_head | c_tail, @intCast(c));
         const s_prep = @shrExact(0x70381C0 & 0b1001001 * (0x7007007 & 0x40201 * pos_s), 6);
         const sr, const sc = mini_lookup[s];
         const s_pos = @shlExact(s_prep, @intCast(27 * sr + 3 * sc));
         const free = self.frees[3] ^ @shlExact(@as(FastU81, 1), @intCast(idx));
-        const result = free & (r_pos | c_pos | s_pos);
-        const expected = self.diff_slow(idx, val);
-        if (result != expected) {
-            std.debug.print(
-                "result:\n{b}\n\nexpected:\n{b}\n\nvmv: {b}\t{b}\t{b},\tidx: {} (row={}, col={}, sqr={})\nfree: {b}\n",
-                .{ result, expected, pos_r, pos_c, pos_s, idx, r, c, s, free },
-            );
-            std.debug.print(
-                "r_pos:\n{b}\n\nc_pos:\n{b}\n\ns_pos:\n{b}\n",
-                .{ r_pos & free, c_pos & free, s_pos & free },
-            );
-            unreachable;
-        }
-        return result;
+        return free & (r_pos | c_pos | s_pos);
     }
 
     fn updating_choose(self: *Self, idx: usize, val: usize) void {
         const val_jump = 9 * val;
         const houses = lookup[idx][0..3];
-        var to_decr = self.diff_slow(idx, val);
+        var to_decr = self.diff(idx, val);
         var cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
         self.choose(idx, val);
         // decrease value related
@@ -238,7 +210,7 @@ pub const Game = struct {
             self.buckets.restore(81 * m + val_jump + i);
         // increase value related
         {
-            var to_incr = self.diff_slow(idx, val);
+            var to_incr = self.diff(idx, val);
             while (to_incr != 0) : (to_incr &= to_incr - 1) {
                 const c = @ctz(to_incr);
                 self.buckets.increase(c);
