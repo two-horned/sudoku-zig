@@ -33,21 +33,14 @@ const rev_lookup = b: {
 };
 
 const ray_maker = b: {
-    var tmp: [8]FastU9 = @splat(0x1FF);
+    var tmp: [8]FastU9 = @splat(0);
     for (0..8) |i| {
         var f = i;
-        while (f != 0) {
+        while (f != 0) : (f &= f - 1) {
             const c = @ctz(f);
-            f &= f - 1;
-            tmp[7 - i] ^= @shlExact(0b111, 3 * c);
+            tmp[i] ^= @shlExact(0b111, 3 * c);
         }
     }
-    break :b tmp;
-};
-
-const yar_maker = b: {
-    var tmp: [8]FastU9 = @splat(0x1FF);
-    for (0..8) |i| tmp[7 - i] ^= i ^ @shlExact(i, 3) ^ @shlExact(i, 6);
     break :b tmp;
 };
 
@@ -63,13 +56,11 @@ fn get_ray_r(mask: FastU9, i: usize) FastU9 {
 }
 
 fn get_ray_c(mask: FastU9, i: usize) FastU9 {
-    const j = @shrExact(0b1110000 & 0b10101 * (0b1001001 & mask >> @intCast(i)), 4);
-    return ray_maker[j];
+    return 0b111 * (0b1001001 & mask >> @intCast(i));
 }
 
 fn get_yar_r(mask: FastU9, i: usize) FastU9 {
-    const j = 0b111 & mask >> @intCast(3 * i);
-    return yar_maker[j];
+    return 0b1001001 * (0b111 & mask >> @intCast(3 * i));
 }
 
 const EvalError = error{Unsolvable};
