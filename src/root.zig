@@ -116,18 +116,17 @@ pub const Game = struct {
     }
 
     pub fn choose(self: *Self, idx: usize, val: usize) void {
-        self.board[idx] = @intCast(val);
-        self.frees[3] ^= @shlExact(@as(FastU81, 1), @intCast(idx));
-        const one: FastU9 = 1;
-        const mask = @shlExact(one, @intCast(val));
+        const mask = @shlExact(@as(FastU9, 1), @intCast(val));
         const houses = lookup[idx];
         const val_jump = 9 * val;
+        self.board[idx] = @intCast(val);
+        self.frees[3] ^= @shlExact(@as(FastU81, 1), @intCast(idx));
         inline for (0..3) |ht| {
             const hi = houses[ht];
             self.frees[ht] ^= @shlExact(@as(FastU81, 1), @intCast(val_jump + hi));
             self.house_masks[ht][hi] ^= mask;
-            self.value_masks[val][ht] ^= @shlExact(one, @intCast(hi));
-            self.occupied[ht][hi] ^= @shlExact(one, @intCast(houses[ht ^ 1]));
+            self.value_masks[val][ht] ^= @shlExact(@as(FastU9, 1), @intCast(hi));
+            self.occupied[ht][hi] ^= @shlExact(@as(FastU9, 1), @intCast(houses[ht ^ 1]));
         }
     }
 
