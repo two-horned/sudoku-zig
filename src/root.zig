@@ -89,6 +89,32 @@ pub const Game = struct {
 
     const Self = @This();
 
+    fn verify_constraints(self: *const Self) void {
+        //
+        for (0..81) |i| {
+            const m = @shlExact(@as(FastU81, 1), @intCast(i));
+            if (self.frees[3] & m == 0) {
+                if (!self.buckets.is_deleted(i)) {
+                    std.debug.print("Cell {} should've been deleted\n", .{i});
+                    unreachable;
+                }
+            } else {
+                const w = self.buckets.weights[i];
+                const expected_w = self.weight_fn(i);
+                if (w != expected_w) {
+                    std.debug.print("min = {}, w = {}, expected_w = {}, heads[0] = {}, index[min] = {} \n", .{
+                        i,
+                        w,
+                        expected_w,
+                        self.buckets.heads[0],
+                        self.buckets.index[i],
+                    });
+                    unreachable;
+                }
+            }
+        }
+    }
+
     pub fn choose(self: *Self, idx: usize, val: usize) void {
         self.board[idx] = @intCast(val);
         self.frees[3] ^= @shlExact(@as(FastU81, 1), @intCast(idx));
@@ -106,26 +132,16 @@ pub const Game = struct {
     }
 
     fn diff_slow(self: *const Self, idx: usize, val: usize) FastU81 {
-        const selected = lookup[idx];
+        const row, const col, const sqr, _ = lookup[idx];
         const val_bit: FastU9 = @as(FastU9, 1) << @intCast(val);
         var result: FastU81 = 0;
 
-        for (0..81) |c| {
-            if (c == idx) continue;
-
-            const cell_bit: FastU81 = @as(FastU81, 1) << @intCast(c);
-            if (self.frees[3] & cell_bit == 0) continue;
-
-            const pos = lookup[c];
-
-            const shares_house =
-                pos[0] == selected[0] or
-                pos[1] == selected[1] or
-                pos[2] == selected[2];
-
-            if (!shares_house) continue;
+        for (0..81) |i| {
+            const cell_bit: FastU81 = @as(FastU81, 1) << @intCast(i);
+            if (i == idx or self.frees[3] & cell_bit == 0) continue;
+            const r, const c, const s, _ = lookup[i];
+            if (row != r and col != c and sqr != s) continue;
             if (self.candidates(c) & val_bit == 0) continue;
-
             result |= cell_bit;
         }
 
@@ -157,7 +173,18 @@ pub const Game = struct {
         const s_pos = @shlExact(@shlExact(s_prep, @intCast(27 * sr)), @intCast(3 * sc));
         const free = self.frees[3] ^ @shlExact(@as(FastU81, 1), @intCast(idx));
         const result = free & (r_pos | c_pos | s_pos);
-        std.debug.assert(result == self.diff_slow(idx, val));
+        const expected = self.diff_slow(idx, val);
+        if (result != expected) {
+            std.debug.print(
+                "result:\n{b}\n\nexpected:\n{b}\n\nvmv: {b}\t{b}\t{b},\tidx: {} (row={}, col={}, sqr={})\nfree: {b}\n",
+                .{ result, expected, pos_r, pos_c, pos_s, idx, r, c, s, free },
+            );
+            std.debug.print(
+                "r_pos:\n{b}\n\nc_pos:\n{b}\n\ns_pos:\n{b}\n",
+                .{ r_pos & free, c_pos & free, s_pos & free },
+            );
+            unreachable;
+        }
         return result;
     }
 
@@ -172,13 +199,13 @@ pub const Game = struct {
             self.buckets.decrease(c);
             inline for (1..4, lookup[c][0..3]) |m, i| {
                 const k = 81 * m + val_jump + i;
-                if (self.buckets.is_deleted(k)) {
-                    std.debug.print(
-                        "Already deleted(to_decr): idx={d}, val={d}, c={d}, m={d}, i={d}, k={d}\n",
-                        .{ idx, val, c, m, i, k },
-                    );
-                    unreachable;
-                }
+                // if (self.buckets.is_deleted(k)) {
+                //     std.debug.print(
+                //         "Already deleted(to_decr): idx={d}, val={d}, c={d}, m={d}, i={d}, k={d}\n",
+                //         .{ idx, val, c, m, i, k },
+                //     );
+                //     unreachable;
+                // }
                 self.buckets.decrease(k);
             }
         }
@@ -193,13 +220,13 @@ pub const Game = struct {
             const v = @ctz(cands);
             inline for (1..4, houses) |m, i| {
                 const k = 81 * m + 9 * v + i;
-                if (self.buckets.is_deleted(k)) {
-                    std.debug.print(
-                        "Already deleted(cand): idx={d}, val={d}, v={d}, m={d}, i={d}, k={d}\n",
-                        .{ idx, val, v, m, i, k },
-                    );
-                    unreachable;
-                }
+                // if (self.buckets.is_deleted(k)) {
+                //     std.debug.print(
+                //         "Already deleted(cand): idx={d}, val={d}, v={d}, m={d}, i={d}, k={d}\n",
+                //         .{ idx, val, v, m, i, k },
+                //     );
+                //     unreachable;
+                // }
                 self.buckets.decrease(k);
             }
         }
@@ -240,23 +267,10 @@ pub const Game = struct {
     }
 
     fn get_min(self: *const Self) ShowKinds {
-        if (self.buckets.is_empty()) return .solved;
-        {
-            // mirror buckets.get_min()
-            const min = self.buckets.buckets[self.buckets.heads[0]];
-            const w = self.buckets.weights[min];
-            const expected_w = self.weight_fn(min);
-            if (w != expected_w) {
-                std.debug.print("min = {}, w = {}, expected_w = {}, heads[0] = {}, index[min] = {} \n", .{
-                    min,
-                    w,
-                    expected_w,
-                    self.buckets.heads[0],
-                    self.buckets.index[min],
-                });
-                unreachable;
-            }
+        if (true) {
+            self.verify_constraints();
         }
+        if (self.buckets.is_empty()) return .solved;
         const min = self.buckets.get_min();
         const w = self.buckets.weight(min);
         if (w == 0) return .failed;
@@ -297,16 +311,31 @@ pub const Game = struct {
     }
 
     pub fn eval(self: *Self) EvalError!void {
-        self.buckets = @TypeOf(self.buckets).init(self, Game.weight_fn);
+        self.buckets = @TypeOf(self.buckets).init(
+            self,
+            Game.weight_fn,
+            Game.is_deleted_fn,
+        );
+        self.verify_constraints();
         return self.go();
     }
 
     fn weight_fn(self: *const Self, c: usize) usize {
         return @popCount(switch (c) {
             0...80 => self.candidates(c),
-            81...161 => self.pos_indices(0, c - 81),
-            162...242 => self.pos_indices(1, c - 162),
-            243...323 => self.pos_indices(2, c - 243),
+            81...161 => self.pos_indices(0, @intCast(c - 81)),
+            162...242 => self.pos_indices(1, @intCast(c - 162)),
+            243...323 => self.pos_indices(2, @intCast(c - 243)),
+            else => unreachable,
+        });
+    }
+
+    fn is_deleted_fn(self: *const Self, c: usize) bool {
+        return 0 == @popCount(switch (c) {
+            0...80 => self.frees[3] & @shlExact(@as(FastU81, 1), @intCast(c)),
+            81...161 => self.frees[0] & @shlExact(@as(FastU81, 1), @intCast(c - 81)),
+            162...242 => self.frees[1] & @shlExact(@as(FastU81, 1), @intCast(c - 162)),
+            243...323 => self.frees[2] & @shlExact(@as(FastU81, 1), @intCast(c - 243)),
             else => unreachable,
         });
     }
@@ -356,13 +385,15 @@ fn Buckets(context: type, length: usize, max_weight: usize) type {
         index: [length]usize,
         ctx: *const context,
         weight_fn: *const fn (*const context, usize) usize,
+        is_deleted_fn: *const fn (*const context, usize) bool,
 
         const Self = @This();
 
-        pub fn init(ctx: *const context, weight_fn: *const fn (*const context, usize) usize) Self {
+        pub fn init(ctx: *const context, weight_fn: *const fn (*const context, usize) usize, is_deleted_fn: *const fn (*const context, usize) bool) Self {
             var self: Self = undefined;
             self.ctx = ctx;
             self.weight_fn = weight_fn;
+            self.is_deleted_fn = is_deleted_fn;
             for (0..length) |i| self.weights[i] = weight_fn(ctx, i);
             var counts: @TypeOf(self.heads) = @splat(0);
             for (self.weights) |w| counts[w] += 1;
@@ -380,6 +411,7 @@ fn Buckets(context: type, length: usize, max_weight: usize) type {
                 counts[w] -= 1;
             }
             for (self.buckets, 0..) |b, i| self.index[b] = i;
+            for (0..length) |i| if (is_deleted_fn(ctx, i)) self.delete(i);
             return self;
         }
 
@@ -409,32 +441,37 @@ fn Buckets(context: type, length: usize, max_weight: usize) type {
         }
 
         pub fn delete(self: *Self, idx: usize) void {
-            std.debug.assert(!self.is_deleted(idx));
+            std.debug.assert(self.index[idx] >= self.heads[0]);
             const w = self.weights[idx];
             const bh = self.heads[0];
             for (0..w) |_| self.decrease(idx);
             self.swap(idx, bh);
             self.heads[0] += 1;
             self.weights[idx] = w;
+            _ = self.is_deleted(idx);
         }
 
-        pub fn revive(self: *Self, idx: usize) void {
-            std.debug.assert(self.is_deleted(idx));
+        pub fn restore(self: *Self, idx: usize) void {
+            std.debug.assert(self.index[idx] < self.heads[0]);
             const w = self.weights[idx];
             const bt = self.heads[0] - 1;
             self.swap(idx, bt);
             self.heads[0] -= 1;
             self.weights[idx] = 0;
             for (0..w) |_| self.increase(idx);
+            _ = self.is_deleted(idx);
         }
 
         pub inline fn is_deleted(self: *const Self, idx: usize) bool {
-            return self.index[idx] < self.heads[0];
+            const res = self.index[idx] < self.heads[0];
+            std.debug.assert(res == self.is_deleted_fn(self.ctx, idx));
+            return res;
         }
 
         pub inline fn weight(self: *const Self, idx: usize) usize {
-            std.debug.assert(self.weight_fn(self.ctx, idx) == self.weights[idx]);
-            return self.weights[idx];
+            const res = self.weights[idx];
+            std.debug.assert(res == self.weight_fn(self.ctx, idx));
+            return res;
         }
 
         inline fn swap(self: *Self, idx: usize, bts: usize) void {
@@ -447,7 +484,7 @@ fn Buckets(context: type, length: usize, max_weight: usize) type {
         }
 
         pub fn decrease(self: *Self, idx: usize) void {
-            std.debug.assert(!self.is_deleted(idx));
+            std.debug.assert(self.index[idx] >= self.heads[0]);
             const w = self.weights[idx];
             std.debug.assert(w > 0);
             const bh = self.heads[w];
@@ -457,7 +494,7 @@ fn Buckets(context: type, length: usize, max_weight: usize) type {
         }
 
         pub fn increase(self: *Self, idx: usize) void {
-            std.debug.assert(!self.is_deleted(idx));
+            std.debug.assert(self.index[idx] >= self.heads[0]);
             const wn = self.weights[idx] + 1;
             std.debug.assert(wn <= max_weight);
             const bt = self.heads[wn] - 1;
