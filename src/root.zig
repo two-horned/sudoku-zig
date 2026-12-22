@@ -90,25 +90,18 @@ pub const Game = struct {
 
     pub fn choose(self: *Self, idx: usize, val: usize) void {
         self.board[idx] = @as(u8, @intCast(val));
-        self.frees[3] ^= @as(FastU81, 1) << @intCast(idx);
+        self.frees[3] ^= @shlExact(@as(FastU81, 1), @intCast(idx));
         const one = @as(FastU9, 1);
-        const mask = one << @intCast(val);
+        const mask = @shlExact(one, @intCast(val));
         const houses = lookup[idx];
+        const val_jump = 9 * val;
         inline for (0..3) |ht| {
             const hi = houses[ht];
-            self.frees[ht] ^= @as(FastU81, 1) << @intCast(hi * 9 + val);
+            self.frees[ht] ^= @shlExact(@as(FastU81, 1), @intCast(val_jump + hi));
             self.house_masks[ht][hi] ^= mask;
-            self.value_masks[val][ht] ^= one << @intCast(hi);
-            self.occupied[ht][hi] ^= one << @intCast(houses[ht ^ 1]);
+            self.value_masks[val][ht] ^= @shlExact(one, @intCast(hi));
+            self.occupied[ht][hi] ^= @shlExact(one, @intCast(houses[ht ^ 1]));
         }
-    }
-
-    fn choose_alt(self: *Self, vht: [2]u8, idx: usize) [2]usize {
-        const ht, const id = vht;
-        const hi, const val, _, _ = lookup[id];
-        const true_idx = rev_lookup[ht][hi][idx];
-        self.choose(true_idx, val);
-        return .{ true_idx, val };
     }
 
     fn showbestfree(self: *const Self) ShowKinds {
@@ -155,16 +148,14 @@ pub const Game = struct {
     }
 
     fn pos_indices(self: *const Self, comptime ht: usize, id: usize) FastU9 {
-        const hi, const val, _, _ = lookup[id];
+        const val, const hi, _, _ = lookup[id];
         const rwhi, const clhi = mini_lookup[hi];
+        const vmv = &self.value_masks[val];
         return self.occupied[ht][hi] &
             switch (ht) {
-                0 => self.value_masks[val][1] &
-                    get_ray_r(self.value_masks[val][2], rwhi),
-                1 => self.value_masks[val][0] &
-                    get_ray_c(self.value_masks[val][2], rwhi),
-                2 => get_ray_r(self.value_masks[val][0], rwhi) &
-                    get_yar_r(self.value_masks[val][1], clhi),
+                0 => vmv[1] & get_ray_r(vmv[2], rwhi),
+                1 => vmv[0] & get_ray_c(vmv[2], rwhi),
+                2 => get_ray_r(vmv[0], rwhi) & get_yar_r(vmv[1], clhi),
                 else => unreachable,
             };
     }
@@ -190,7 +181,8 @@ pub const Game = struct {
                 const vti, var cands = ok;
                 while (cands != 0) : (cands &= cands - 1) {
                     const c = @ctz(cands);
-                    const idx, const val = self.choose_alt(vti, c);
+                    const idx, const val = translate(vti, c);
+                    self.choose(idx, val);
                     self.eval() catch {
                         self.choose(idx, val);
                         continue;
