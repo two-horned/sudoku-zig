@@ -132,18 +132,17 @@ pub const Game = struct {
 
     fn diff_slow(self: *const Self, idx: usize, val: usize) FastU81 {
         const row, const col, const sqr, _ = lookup[idx];
-        const val_bit: FastU9 = @as(FastU9, 1) << @intCast(val);
+        const val_bit = @shlExact(@as(FastU9, 1), @intCast(val));
         var result: FastU81 = 0;
 
-        for (0..81) |i| {
-            const cell_bit: FastU81 = @as(FastU81, 1) << @intCast(i);
-            if (i == idx or self.frees[3] & cell_bit == 0) continue;
+        var free = self.frees[3] ^ @shlExact(@as(FastU81, 1), @intCast(idx));
+        while (free != 0) : (free &= free - 1) {
+            const i = @ctz(free);
             const r, const c, const s, _ = lookup[i];
             if (row != r and col != c and sqr != s) continue;
-            if (self.candidates(c) & val_bit == 0) continue;
-            result |= cell_bit;
+            if (self.candidates(i) & val_bit == 0) continue;
+            result ^= @shlExact(@as(FastU81, 1), @intCast(i));
         }
-
         return result;
     }
 
@@ -266,9 +265,7 @@ pub const Game = struct {
     }
 
     fn get_min(self: *const Self) ShowKinds {
-        if (true) {
-            self.verify_constraints();
-        }
+        _ = self.verify_constraints();
         if (self.buckets.is_empty()) return .solved;
         const min = self.buckets.get_min();
         const w = self.buckets.weight(min);
@@ -277,15 +274,18 @@ pub const Game = struct {
             0...80 => .{ .pickidx = .{ @intCast(min), self.candidates(min) } },
             81...161 => b: {
                 const c: u8 = @intCast(min - 81);
-                break :b .{ .pickval = .{ .{ 0, c }, self.pos_indices(0, c) } };
+                const cands = self.pos_indices(0, c);
+                break :b .{ .pickval = .{ .{ 0, c }, cands } };
             },
             162...242 => b: {
                 const c: u8 = @intCast(min - 162);
-                break :b .{ .pickval = .{ .{ 1, c }, self.pos_indices(1, c) } };
+                const cands = self.pos_indices(1, c);
+                break :b .{ .pickval = .{ .{ 1, c }, cands } };
             },
             243...323 => b: {
                 const c: u8 = @intCast(min - 243);
-                break :b .{ .pickval = .{ .{ 2, c }, self.pos_indices(2, c) } };
+                const cands = self.pos_indices(2, c);
+                break :b .{ .pickval = .{ .{ 2, c }, cands } };
             },
             else => unreachable,
         };
