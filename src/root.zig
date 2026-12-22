@@ -89,7 +89,7 @@ pub const Game = struct {
     const Self = @This();
 
     pub fn choose(self: *Self, idx: usize, val: usize) void {
-        const mask: FastU9 = @shlExact(@as(FastU9, 1), @intCast(val));
+        const mask = @shlExact(@as(FastU9, 1), @intCast(val));
         const houses = lookup[idx];
         const val_jump = 9 * val;
         self.board[idx] = @intCast(val);
