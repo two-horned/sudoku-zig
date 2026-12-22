@@ -12,11 +12,11 @@ const FastU81 = FastUInt(81);
 const lookup = b: {
     var tmp: [81][4]u8 = undefined;
     for (0..3) |i| for (0..3) |j| for (0..3) |k| for (0..3) |l| {
-        const row = i * 3 + k;
-        const col = j * 3 + l;
-        const sqr = i * 3 + j;
-        const ant = k * 3 + l;
-        tmp[i * 27 + j * 3 + k * 9 + l] = .{ row, col, sqr, ant };
+        const row = 3 * i + k;
+        const col = 3 * j + l;
+        const sqr = 3 * i + j;
+        const ant = 3 * k + l;
+        tmp[27 * i + 3 * j + 9 * k + l] = .{ row, col, sqr, ant };
     };
     break :b tmp;
 };
