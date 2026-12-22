@@ -3,7 +3,7 @@ const std = @import("std");
 fn FastUInt(comptime width: usize) type {
     if (width <= @bitSizeOf(usize)) return usize;
     const bit_bits = @bitSizeOf(usize) - @clz(width - 1);
-    return @Int(.unsigned, @shlExact(2, bit_bits));
+    return @Int(.unsigned, @shlExact(1, bit_bits));
 }
 
 const FastU9 = FastUInt(9);
