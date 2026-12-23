@@ -73,7 +73,7 @@ const ShowKinds = union(enum) {
 };
 
 const UpdateDelta = struct {
-    diff: FastU81,
+    pos_s: FastU81,
     pos_r: FastU9,
     pos_c: FastU9,
     cands: FastU9,
@@ -111,58 +111,77 @@ pub const Game = struct {
         }
     }
 
-    fn diff(self: *const Self, idx: usize, val: usize) FastU81 {
-        const cm1: FastU81 = 0x1008040201008040201;
-        const cm2: FastU81 = 0x10101010101010101;
-        const r, const c, const s, _ = lookup[idx];
-        const vmv = &self.value_masks[val];
-        const pos_r: FastU81 = b: {
-            const rwhi, _ = mini_lookup[r];
-            break :b vmv[1] & get_ray_r(vmv[2], rwhi);
-        };
-        const pos_c: FastU81 = b: {
-            const rwhi, _ = mini_lookup[c];
-            break :b vmv[0] & get_ray_c(vmv[2], rwhi);
-        };
-        const pos_s: FastU81 = b: {
-            const rwhi, const clhi = mini_lookup[s];
-            break :b get_ray_r(vmv[0], rwhi) & get_yar_r(vmv[1], clhi);
-        };
-        const r_pos = @shlExact(pos_r, @intCast(9 * r));
-        const c_head = cm1 & (cm2 * (0xFF & pos_c));
-        const c_tail = @shlExact(0x100 & pos_c, 64);
-        const c_pos = @shlExact(c_head | c_tail, @intCast(c));
-        const s_prep = @shrExact(0x70381C0 & 0b1001001 * (0x7007007 & 0x40201 * pos_s), 6);
-        const sr, const sc = mini_lookup[s];
-        const s_pos = @shlExact(s_prep, @intCast(27 * sr + 3 * sc));
-        const free = self.frees[3] ^ @shlExact(@as(FastU81, 1), @intCast(idx));
-        return free & (r_pos | c_pos | s_pos);
-    }
-
     fn updating_choose(self: *Self, idx: usize, val: usize) UpdateDelta {
         const val_jump = 9 * val;
-        const houses = lookup[idx][0..3];
-        var to_decr = self.diff(idx, val);
+        const houses = lookup[idx];
+        const sqr_remover = @shlExact(@as(FastU9, 1), @intCast(houses[2]));
+        const s_hi = @shlExact(@as(FastU9, 1), @intCast(houses[3]));
+        var pos_s = self.pos_indices(2, val_jump + houses[2]) ^ s_hi;
+        self.value_masks[val][2] ^= sqr_remover;
+        var pos_r = self.pos_indices(0, val_jump + houses[0]);
+        var pos_c = self.pos_indices(1, val_jump + houses[1]);
+        self.value_masks[val][2] ^= sqr_remover;
         var cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
-        const res = UpdateDelta{ .diff = to_decr, .cands = cands };
+        const res = UpdateDelta{
+            .pos_s = pos_s,
+            .pos_r = pos_r,
+            .pos_c = pos_c,
+            .cands = cands,
+        };
         self.choose(idx, val);
         // decrease (overlapping) value related
-        while (to_decr != 0) : (to_decr &= to_decr - 1) {
-            const c = @ctz(to_decr);
-            self.buckets.decrease(c);
-            inline for (1.., lookup[c][0..3]) |m, i| {
-                const k = 81 * m + val_jump + i;
-                self.buckets.decrease(k);
+        {
+            const sr, const sc = mini_lookup[houses[2]];
+            const jump = 27 * sr + 3 * sc;
+            while (pos_s != 0) : (pos_s &= pos_s - 1) {
+                const z, const t = mini_lookup[@ctz(pos_s)];
+                const c = jump + 9 * z + t;
+                self.buckets.decrease(c);
+                inline for (1.., lookup[c][0..3]) |m, i| {
+                    const k = 81 * m + val_jump + i;
+                    self.buckets.decrease(k);
+                }
             }
+            pos_s = undefined;
         }
-        to_decr = undefined;
         // delete stuff
         self.buckets.delete(idx);
-        inline for (1.., houses) |m, i| self.buckets.delete(81 * m + val_jump + i);
+        inline for (1.., houses[0..3]) |m, i| self.buckets.delete(81 * m + val_jump + i);
+        //decrease row related
+        {
+            const jump = 9 * houses[0];
+            while (pos_r != 0) : (pos_r &= pos_r - 1) {
+                const c = jump + @ctz(pos_r);
+                self.buckets.decrease(c);
+                inline for (2.., lookup[c][1..3]) |m, i| {
+                    const k = 81 * m + val_jump + i;
+                    self.buckets.decrease(k);
+                }
+            }
+            pos_r = undefined;
+        }
+        //decrease col related
+        {
+            const jump = houses[1];
+            while (pos_c != 0) : (pos_c &= pos_c - 1) {
+                const c = jump + 9 * @as(usize, @intCast(@ctz(pos_c)));
+                self.buckets.decrease(c);
+                const c_hs = lookup[c];
+                {
+                    const k = 81 + val_jump + c_hs[0];
+                    self.buckets.decrease(k);
+                }
+                {
+                    const k = 243 + val_jump + c_hs[2];
+                    self.buckets.decrease(k);
+                }
+            }
+            pos_c = undefined;
+        }
         // decrease other-values related
         while (cands != 0) : (cands &= cands - 1) {
             const v = @ctz(cands);
-            inline for (1.., houses) |m, i| {
+            inline for (1.., houses[0..3]) |m, i| {
                 const k = 81 * m + 9 * @as(usize, @intCast(v)) + i;
                 self.buckets.decrease(k);
             }
@@ -180,12 +199,46 @@ pub const Game = struct {
         inline for (1.., houses) |m, i| self.buckets.restore(81 * m + val_jump + i);
         // increase (overlapping) value related
         {
-            var to_incr = update_delta.diff;
-            while (to_incr != 0) : (to_incr &= to_incr - 1) {
-                const c = @ctz(to_incr);
+            var pos_s = update_delta.pos_s;
+            const sr, const sc = mini_lookup[houses[2]];
+            const jump = 27 * sr + 3 * sc;
+            while (pos_s != 0) : (pos_s &= pos_s - 1) {
+                const z, const t = mini_lookup[@ctz(pos_s)];
+                const c = jump + 9 * z + t;
                 self.buckets.increase(c);
-                inline for (1..4, lookup[c][0..3]) |m, i| {
+                inline for (1.., lookup[c][0..3]) |m, i| {
                     const k = 81 * m + val_jump + i;
+                    self.buckets.increase(k);
+                }
+            }
+        }
+        //increase row related
+        {
+            var pos_r = update_delta.pos_r;
+            const jump = 9 * houses[0];
+            while (pos_r != 0) : (pos_r &= pos_r - 1) {
+                const c = jump + @ctz(pos_r);
+                self.buckets.increase(c);
+                inline for (2.., lookup[c][1..3]) |m, i| {
+                    const k = 81 * m + val_jump + i;
+                    self.buckets.increase(k);
+                }
+            }
+        }
+        //increase col related
+        {
+            var pos_c = update_delta.pos_c;
+            const jump = houses[1];
+            while (pos_c != 0) : (pos_c &= pos_c - 1) {
+                const c = jump + 9 * @as(usize, @intCast(@ctz(pos_c)));
+                self.buckets.increase(c);
+                const c_hs = lookup[c];
+                {
+                    const k = 81 + val_jump + c_hs[0];
+                    self.buckets.increase(k);
+                }
+                {
+                    const k = 243 + val_jump + c_hs[2];
                     self.buckets.increase(k);
                 }
             }
