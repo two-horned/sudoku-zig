@@ -6,7 +6,7 @@ fn FastUInt(comptime width: usize) type {
     return @Int(.unsigned, @shlExact(1, bit_bits));
 }
 
-const FastU9 = FastUInt(9);
+const FastU9 = u16;
 const FastU81 = FastUInt(81);
 
 const lookup = b: {
@@ -72,6 +72,13 @@ const ShowKinds = union(enum) {
     solved,
 };
 
+const UpdateDelta = struct {
+    diff: FastU81,
+    pos_r: FastU9,
+    pos_c: FastU9,
+    cands: FastU9,
+};
+
 fn translate(vht: [2]u8, idx: usize) struct { usize, usize } {
     const ht, const id = vht;
     const val, const hi, _, _ = lookup[id];
@@ -88,32 +95,6 @@ pub const Game = struct {
     buckets: Buckets(Self, 324, 9) = undefined,
 
     const Self = @This();
-
-    fn verify_constraints(self: *const Self) void {
-        //
-        for (0..81) |i| {
-            const m = @shlExact(@as(FastU81, 1), @intCast(i));
-            if (self.frees[3] & m == 0) {
-                if (!self.buckets.is_deleted(i)) {
-                    std.debug.print("Cell {} should've been deleted\n", .{i});
-                    unreachable;
-                }
-            } else {
-                const w = self.buckets.weights[i];
-                const expected_w = self.weight_fn(i);
-                if (w != expected_w) {
-                    std.debug.print("min = {}, w = {}, expected_w = {}, heads[0] = {}, index[min] = {} \n", .{
-                        i,
-                        w,
-                        expected_w,
-                        self.buckets.heads[0],
-                        self.buckets.index[i],
-                    });
-                    unreachable;
-                }
-            }
-        }
-    }
 
     pub fn choose(self: *Self, idx: usize, val: usize) void {
         const mask = @shlExact(@as(FastU9, 1), @intCast(val));
@@ -158,13 +139,14 @@ pub const Game = struct {
         return free & (r_pos | c_pos | s_pos);
     }
 
-    fn updating_choose(self: *Self, idx: usize, val: usize) void {
+    fn updating_choose(self: *Self, idx: usize, val: usize) UpdateDelta {
         const val_jump = 9 * val;
         const houses = lookup[idx][0..3];
         var to_decr = self.diff(idx, val);
         var cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
+        const res = UpdateDelta{ .diff = to_decr, .cands = cands };
         self.choose(idx, val);
-        // decrease value related
+        // decrease (overlapping) value related
         while (to_decr != 0) : (to_decr &= to_decr - 1) {
             const c = @ctz(to_decr);
             self.buckets.decrease(c);
@@ -181,23 +163,24 @@ pub const Game = struct {
         while (cands != 0) : (cands &= cands - 1) {
             const v = @ctz(cands);
             inline for (1.., houses) |m, i| {
-                const k = 81 * m + 9 * v + i;
+                const k = 81 * m + 9 * @as(usize, @intCast(v)) + i;
                 self.buckets.decrease(k);
             }
         }
         cands = undefined;
+        return res;
     }
 
-    fn updating_unchoose(self: *Self, idx: usize, val: usize) void {
+    fn updating_unchoose(self: *Self, idx: usize, val: usize, update_delta: UpdateDelta) void {
         const val_jump = 9 * val;
         const houses = lookup[idx][0..3];
         self.choose(idx, val);
         // revive stuff
         self.buckets.restore(idx);
         inline for (1.., houses) |m, i| self.buckets.restore(81 * m + val_jump + i);
-        // increase value related
+        // increase (overlapping) value related
         {
-            var to_incr = self.diff(idx, val);
+            var to_incr = update_delta.diff;
             while (to_incr != 0) : (to_incr &= to_incr - 1) {
                 const c = @ctz(to_incr);
                 self.buckets.increase(c);
@@ -209,11 +192,11 @@ pub const Game = struct {
         }
         // increase other-values related
         {
-            var cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
+            var cands = update_delta.cands;
             while (cands != 0) : (cands &= cands - 1) {
                 const v = @ctz(cands);
                 inline for (1.., houses) |m, i| {
-                    const k = 81 * m + 9 * v + i;
+                    const k = 81 * m + 9 * @as(usize, @intCast(v)) + i;
                     self.buckets.increase(k);
                 }
             }
@@ -221,7 +204,6 @@ pub const Game = struct {
     }
 
     fn get_min(self: *const Self) ShowKinds {
-        _ = self.verify_constraints();
         if (self.buckets.is_empty()) return .solved;
         const min = self.buckets.get_min();
         const w = self.buckets.weight(min);
@@ -271,7 +253,6 @@ pub const Game = struct {
             Game.weight_fn,
             Game.is_deleted_fn,
         );
-        self.verify_constraints();
         return self.go();
     }
 
@@ -304,9 +285,9 @@ pub const Game = struct {
                 const idx, var cands = ok;
                 while (cands != 0) : (cands &= cands - 1) {
                     const c = @ctz(cands);
-                    self.updating_choose(idx, c);
+                    const ud = self.updating_choose(idx, c);
                     self.go() catch {
-                        self.updating_unchoose(idx, c);
+                        self.updating_unchoose(idx, c, ud);
                         continue;
                     };
                     return;
@@ -317,9 +298,9 @@ pub const Game = struct {
                 while (cands != 0) : (cands &= cands - 1) {
                     const c = @ctz(cands);
                     const idx, const val = translate(vti, c);
-                    self.updating_choose(idx, val);
+                    const ud = self.updating_choose(idx, val);
                     self.go() catch {
-                        self.updating_unchoose(idx, val);
+                        self.updating_unchoose(idx, val, ud);
                         continue;
                     };
                     return;
@@ -403,7 +384,6 @@ fn Buckets(context: type, length: usize, max_weight: usize) type {
             self.swap(@intCast(idx), bh);
             self.heads[0] += 1;
             self.weights[idx] = w;
-            _ = self.is_deleted(idx);
         }
 
         pub fn restore(self: *Self, idx: usize) void {
@@ -414,7 +394,6 @@ fn Buckets(context: type, length: usize, max_weight: usize) type {
             self.heads[0] -= 1;
             self.weights[idx] = 0;
             for (0..w) |_| self.increase(idx);
-            _ = self.is_deleted(idx);
         }
 
         pub inline fn is_deleted(self: *const Self, idx: usize) bool {
