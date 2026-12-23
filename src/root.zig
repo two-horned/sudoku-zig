@@ -114,25 +114,28 @@ pub const Game = struct {
     fn updating_choose(self: *Self, idx: usize, val: usize) UpdateDelta {
         const val_jump = 9 * val;
         const houses = lookup[idx];
-        const sqr_remover = @shlExact(@as(FastU9, 1), @intCast(houses[2]));
-        const s_hi = @shlExact(@as(FastU9, 1), @intCast(houses[3]));
-        var pos_s = self.pos_indices(2, val_jump + houses[2]) ^ s_hi;
-        self.value_masks[val][2] ^= sqr_remover;
-        var pos_r = self.pos_indices(0, val_jump + houses[0]);
-        var pos_c = self.pos_indices(1, val_jump + houses[1]);
-        self.value_masks[val][2] ^= sqr_remover;
-        var cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
-        const res = UpdateDelta{
-            .pos_s = pos_s,
-            .pos_r = pos_r,
-            .pos_c = pos_c,
-            .cands = cands,
+        const res = b: {
+            const sqr_remover = @shlExact(@as(FastU9, 1), @intCast(houses[2]));
+            const s_hi = @shlExact(@as(FastU9, 1), @intCast(houses[3]));
+            const pos_s = self.pos_indices(2, val_jump + houses[2]) ^ s_hi;
+            self.value_masks[val][2] ^= sqr_remover;
+            const pos_r = self.pos_indices(0, val_jump + houses[0]);
+            const pos_c = self.pos_indices(1, val_jump + houses[1]);
+            self.value_masks[val][2] ^= sqr_remover;
+            const cands = self.candidates(idx) ^ @shlExact(@as(FastU9, 1), @intCast(val));
+            break :b UpdateDelta{
+                .pos_s = pos_s,
+                .pos_r = pos_r,
+                .pos_c = pos_c,
+                .cands = cands,
+            };
         };
         self.choose(idx, val);
         // decrease (overlapping) value related
         {
             const sr, const sc = mini_lookup[houses[2]];
             const jump = 27 * sr + 3 * sc;
+            var pos_s = res.pos_s;
             while (pos_s != 0) : (pos_s &= pos_s - 1) {
                 const z, const t = mini_lookup[@ctz(pos_s)];
                 const c = jump + 9 * z + t;
@@ -142,7 +145,6 @@ pub const Game = struct {
                     self.buckets.decrease(k);
                 }
             }
-            pos_s = undefined;
         }
         // delete stuff
         self.buckets.delete(idx);
@@ -150,6 +152,7 @@ pub const Game = struct {
         //decrease row related
         {
             const jump = 9 * houses[0];
+            var pos_r = res.pos_r;
             while (pos_r != 0) : (pos_r &= pos_r - 1) {
                 const c = jump + @ctz(pos_r);
                 self.buckets.decrease(c);
@@ -158,11 +161,11 @@ pub const Game = struct {
                     self.buckets.decrease(k);
                 }
             }
-            pos_r = undefined;
         }
         //decrease col related
         {
             const jump = houses[1];
+            var pos_c = res.pos_c;
             while (pos_c != 0) : (pos_c &= pos_c - 1) {
                 const c = jump + 9 * @as(usize, @intCast(@ctz(pos_c)));
                 self.buckets.decrease(c);
@@ -176,17 +179,18 @@ pub const Game = struct {
                     self.buckets.decrease(k);
                 }
             }
-            pos_c = undefined;
         }
         // decrease other-values related
-        while (cands != 0) : (cands &= cands - 1) {
-            const v = @ctz(cands);
-            inline for (1.., houses[0..3]) |m, i| {
-                const k = 81 * m + 9 * @as(usize, @intCast(v)) + i;
-                self.buckets.decrease(k);
+        {
+            var cands = res.cands;
+            while (cands != 0) : (cands &= cands - 1) {
+                const v = @ctz(cands);
+                inline for (1.., houses[0..3]) |m, i| {
+                    const k = 81 * m + 9 * @as(usize, @intCast(v)) + i;
+                    self.buckets.decrease(k);
+                }
             }
         }
-        cands = undefined;
         return res;
     }
 
