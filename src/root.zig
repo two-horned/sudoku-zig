@@ -73,7 +73,7 @@ const ShowKinds = union(enum) {
 };
 
 const UpdateDelta = struct {
-    pos_s: FastU81,
+    pos_s: FastU9,
     pos_r: FastU9,
     pos_c: FastU9,
     cands: FastU9,
