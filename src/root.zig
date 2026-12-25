@@ -306,6 +306,7 @@ pub const Game = struct {
     }
 
     pub fn eval(self: *Self) EvalError!void {
+        self.build_cache();
         self.buckets = @TypeOf(self.buckets).init(
             self,
             Game.weight_fn,
@@ -317,7 +318,7 @@ pub const Game = struct {
     fn build_cache(self: *Self) void {
         // build cell cache
         {
-            const cell_cache = &self.constraint_cache[0..81];
+            const cell_cache: *[81]FastU9 = self.constraint_cache[0..81];
             for (0.., self.house_masks[0]) |row, mask| {
                 const row_jump = 9 * row;
                 for (0..9) |i| cell_cache[row_jump + i] = mask;
@@ -326,7 +327,7 @@ pub const Game = struct {
                 for (0..9) |i| cell_cache[9 * i + col] &= mask;
             }
             for (0..3) |sr| for (0..3) |sc| {
-                const mask = self.houses[2][3 * sr + sc];
+                const mask = self.house_masks[2][3 * sr + sc];
                 const sqr_jump = 27 * sr + 3 * sc;
                 for (0..3) |r| {
                     const sqr_row_jump = 9 * r;
@@ -336,33 +337,62 @@ pub const Game = struct {
         }
         // build value cache (rows)
         {
-            const row_cache = &self.constraint_cache[81..162];
+            const row_cache: *[81]FastU9 = self.constraint_cache[81..162];
             for (0.., self.occupied[0]) |row, mask| {
                 for (0..9) |i| row_cache[9 * i + row] = mask;
             }
-            for (0.., self.value_masks[0..][1]) |val, mask| {
+            for (0.., self.value_masks) |val, vmv| {
                 const val_jump = 9 * val;
-                for (0..9) |i| row_cache[val_jump + i] &= mask;
+                const col_mask = vmv[1];
+                const sqr_mask = vmv[2];
+                for (0..3) |i| {
+                    const i_jump = 3 * i;
+                    const mask = col_mask & get_ray_r(sqr_mask, i);
+                    for (0..3) |j| row_cache[val_jump + i_jump + j] &= mask;
+                }
             }
         }
         // build value cache (cols)
         {
-            const col_cache = &self.constraint_cache[162..243];
-            for (0.., self.occupied[0]) |col, mask| {
+            const col_cache: *[81]FastU9 = self.constraint_cache[162..243];
+            for (0.., self.occupied[1]) |col, mask| {
                 for (0..9) |i| col_cache[9 * i + col] = mask;
             }
-            for (0.., self.value_masks[0..][0]) |val, mask| {
+            for (0.., self.value_masks) |val, vmv| {
                 const val_jump = 9 * val;
-                for (0..9) |i| col_cache[val_jump + i] &= mask;
+                const row_mask = vmv[0];
+                const sqr_mask = vmv[2];
+                for (0..3) |i| {
+                    const i_jump = 3 * i;
+                    const mask = row_mask & get_ray_c(sqr_mask, i);
+                    for (0..3) |j| col_cache[val_jump + i_jump + j] &= mask;
+                }
             }
         }
         // build value cache (sqrs)
         {
-            const sqr_cache = &self.constraint_cache[243..];
-            for (0.., self.occupied[0]) |sqr, mask| {
+            const sqr_cache: *[81]FastU9 = self.constraint_cache[243..];
+            for (0.., self.occupied[2]) |sqr, mask| {
                 for (0..9) |i| sqr_cache[9 * i + sqr] = mask;
             }
-            //
+            for (0..9, self.value_masks) |val, vmv| {
+                const val_jump = 9 * val;
+                const row_mask = vmv[0];
+                const col_mask = vmv[1];
+                for (0..3) |i| {
+                    const i_jump = 3 * i;
+                    const ray_mask = get_ray_r(row_mask, i);
+                    for (0..3) |j| {
+                        const yar_mask = get_yar_r(col_mask, j);
+                        sqr_cache[val_jump + i_jump + j] &= ray_mask & yar_mask;
+                    }
+                }
+            }
+        }
+        // popcount everything.
+        for (0..324) |i| {
+            const c = self.constraint_cache[i];
+            self.constraint_cache[i] = @popCount(c);
         }
     }
 
